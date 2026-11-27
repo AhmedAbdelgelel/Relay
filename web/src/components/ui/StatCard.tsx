@@ -1,26 +1,59 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { Card } from "./Card";
 
-/** Metric card: 12px label, 24px/600 tabular value, 12px detail. */
+/**
+ * Metric tile: 11px label, 26px/600 tabular value, 11px detail.
+ * Optional `icon` (top-right), `visual` (sparkline / meter slot) and
+ * `loading` (renders a skeleton instead of a fabricated zero).
+ */
 export function StatCard({
   label,
   value,
   detail,
+  icon,
+  visual,
+  loading = false,
   className,
 }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   detail?: ReactNode;
+  icon?: ReactNode;
+  visual?: ReactNode;
+  loading?: boolean;
   className?: string;
 }) {
   return (
-    <Card padded={false} className={cn("p-4", className)}>
-      <div className="text-[12px] text-ink-2">{label}</div>
-      <div className="mt-1.5 text-[24px] leading-8 font-semibold text-ink tabular-nums">
-        {value}
+    <div
+      data-stat-card=""
+      className={cn(
+        "group relative overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-line-strong",
+        className,
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-h-8 items-start text-[11px] leading-4 font-medium tracking-wide text-ink-2 uppercase">
+          {label}
+        </div>
+        {icon ? (
+          <span className="shrink-0 rounded-[6px] bg-surface-sunken p-1 text-ink-3 transition-colors duration-150 group-hover:text-ink-2">
+            {icon}
+          </span>
+        ) : null}
       </div>
-      {detail ? <div className="mt-1 text-[12px] text-ink-3 tabular-nums">{detail}</div> : null}
-    </Card>
+      {loading ? (
+        <div className="mt-2 h-7 w-16 animate-pulse rounded-[6px] bg-sunken" aria-hidden="true" />
+      ) : (
+        <div className="mt-1.5 text-[26px] leading-8 font-semibold text-ink tabular-nums">
+          {value}
+        </div>
+      )}
+      {detail ? (
+        <div className="mt-0.5 min-h-4 text-[11px] leading-4 text-ink-3 tabular-nums">
+          {detail}
+        </div>
+      ) : null}
+      {visual ? <div className="mt-2">{visual}</div> : null}
+    </div>
   );
 }

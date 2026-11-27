@@ -19,10 +19,12 @@ export class MockProvider implements ProviderAdapter {
   };
   private delayMs: number;
   private failure: MockFailure;
+  private reasoning: string | undefined;
 
-  constructor(opts: { delayMs?: number; failure?: MockFailure } = {}) {
+  constructor(opts: { delayMs?: number; failure?: MockFailure; reasoning?: string } = {}) {
     this.delayMs = opts.delayMs ?? 0;
     this.failure = opts.failure ?? null;
+    this.reasoning = opts.reasoning;
   }
 
   private async wait(signal: AbortSignal): Promise<void> {
@@ -61,6 +63,7 @@ export class MockProvider implements ProviderAdapter {
       id: `mock-${Date.now()}`,
       model: req.model,
       content: `mock echo (${req.model}): ${last.slice(0, 200)}`,
+      ...(this.reasoning ? { reasoning: this.reasoning } : {}),
       usage: { prompt_tokens: 10, completion_tokens: 5 },
     };
   }
@@ -68,6 +71,9 @@ export class MockProvider implements ProviderAdapter {
   async *chatStream(req: ChatRequest, signal: AbortSignal): AsyncIterable<StreamChunk> {
     await this.wait(signal);
     this.maybeFail();
+    if (this.reasoning) {
+      yield { delta: "", reasoningDelta: this.reasoning };
+    }
     for (const chunk of ["mock ", "stream ", `(${req.model})`]) {
       if (signal.aborted) throw new GatewayError(504, "gateway_timeout", "mock stream aborted.", true);
       yield { delta: chunk };

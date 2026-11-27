@@ -1,46 +1,69 @@
 "use client";
 
 /**
- * Requests — "Request Inspector" (inventory §2.3).
+ * Requests — "Request Inspector"
  *
- * Reads the last exchange the Playground captured (in-memory only) and shows
- * every stage as real data: what the client sent, the canonical form, the
- * evidence the provider lane returned, and what the client finally received
- * (rough edge #9 — no placeholder panels).
+ * Split-pane request history feed + interactive 4-tab pipeline inspector:
+ * Overview (pipeline trace & evidence), Request (incoming vs canonical),
+ * Response (headers, usage, reasoning & body), and copyable cURL.
+ *
+ * Preserves the exact empty-state copy when no live request was captured.
  */
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
-import { Badge, Card, CardTitle, EmptyState, verdictTone } from "@/components/ui";
-import { IconRequests } from "@/components/ui/icons";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Badge,
+  Button,
+  buttonClasses,
+  Card,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  useToast,
+  verdictTone,
+} from "@/components/ui";
+import { IconChevronRight, IconCopy, IconRequests } from "@/components/ui/icons";
 import { JsonBlock } from "@/components/pages/shared/JsonBlock";
 import { PageShell } from "@/components/pages/shared/PageShell";
+import { cn } from "@/lib/cn";
+import { formatLatency, timeShort } from "@/lib/format";
 import { useAppStore } from "@/lib/store";
-import type { LastIO } from "@/lib/types";
+import type { LastIO, RequestHistoryEntry } from "@/lib/types";
 
 const FLOW = [
   "Client",
-  "Gateway",
-  "Canonicalization",
-  "Routing",
+  "Canonical",
+  "L1 Exact",
+  "L2 Semantic + Guard",
+  "Single-Flight",
   "Adapter",
   "Provider",
-  "Adapter",
-  "Canonical Response",
   "Client",
 ] as const;
 
-/** Legacy copy, verbatim (public/js/app.js viewRequests). */
 const EMPTY_COPY =
   "No live request yet — send one from the Playground to inspect the real pipeline.";
 
-/** Pretty-print JSON text when parseable (canonical arrives single-line). */
+type InspectorTab = "overview" | "request" | "response" | "curl";
+
 function prettyJson(text: string): string {
   try {
     return JSON.stringify(JSON.parse(text), null, 2);
   } catch {
     return text;
   }
+}
+
+function buildCurlCommand(entry: LastIO, baseUrl: string): string {
+  const endpoint = `${(baseUrl || "http://localhost:3000").replace(/\/+$/, "")}/v1/chat/completions`;
+  const body = JSON.stringify(entry.payload, null, 2).replace(/'/g, `'\\''`);
+  return [
+    `curl -sS -X POST "${endpoint}" \\`,
+    `  -H "Content-Type: application/json" \\`,
+    `  -H "Authorization: Bearer $RELAY_GATEWAY_KEY" \\`,
+    `  -d '${body}'`,
+  ].join("\n");
 }
 
 function ageLabel(capturedAt: number, now: number): string {
@@ -59,20 +82,15 @@ interface Clock {
   capturedAt: number;
 }
 
-/**
- * Live "now" for the age label. Started from an effect (never during render,
- * docs/08) and re-anchored whenever a new lastIO arrives; `capturedAt` is the
- * first tick after that change unless a chat message timestamp matches.
- */
-function useClock(lastIO: LastIO | null): Clock | null {
+function useClock(activeIO: LastIO | null): Clock | null {
   const [clock, setClock] = useState<Clock | null>(null);
 
   useEffect(() => {
-    if (!lastIO) return;
+    if (!activeIO) return;
     const tick = () => {
       const now = Date.now();
       setClock((prev) =>
-        prev && prev.anchor === lastIO ? { ...prev, now } : { anchor: lastIO, now, capturedAt: now },
+        prev && prev.anchor === activeIO ? { ...prev, now } : { anchor: activeIO, now, capturedAt: now },
       );
     };
     const first = window.setTimeout(tick, 0);
@@ -81,19 +99,14 @@ function useClock(lastIO: LastIO | null): Clock | null {
       window.clearTimeout(first);
       window.clearInterval(interval);
     };
-  }, [lastIO]);
+  }, [activeIO]);
 
   return clock;
 }
 
-/**
- * Timestamp + stream chunk count of the assistant message this lastIO belongs
- * to. Pure derivation from the store's chats (no time reads during render);
- * the React Compiler memoizes it.
- */
-function useMatchedMeta(lastIO: LastIO | null): { at: number | null; chunks: number | null } {
+function useMatchedMeta(activeIO: LastIO | null): { at: number | null; chunks: number | null } {
   const { chats } = useAppStore();
-  const requestId = lastIO?.evidence.requestId ?? null;
+  const requestId = activeIO?.evidence.requestId ?? null;
 
   if (!requestId) return { at: null, chunks: null };
   for (const chat of chats) {
@@ -105,6 +118,129 @@ function useMatchedMeta(lastIO: LastIO | null): { at: number | null; chunks: num
     }
   }
   return { at: null, chunks: null };
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const { push } = useToast();
+
+  const copy = () => {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard?.writeText) {
+      push("Clipboard unavailable in this browser", "error");
+      return;
+    }
+    void clipboard.writeText(text).then(
+      () => push(`Copied ${label}`, "success"),
+      () => push("Copy failed — select the text manually", "error"),
+    );
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      aria-label={`Copy ${label}`}
+      title={`Copy ${label}`}
+      className="grid size-7 shrink-0 place-items-center rounded-[6px] border border-line bg-surface text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
+    >
+      <IconCopy size={13} />
+    </button>
+  );
+}
+
+function CopyableBlock({
+  label,
+  text,
+  children,
+}: {
+  label: string;
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate font-mono text-[11px] leading-4 text-ink-3">{label}</span>
+        <CopyButton text={text} label={label} />
+      </div>
+      {children ?? <JsonBlock text={text} className="flex-1" />}
+    </div>
+  );
+}
+
+function StageStepper({ activeIO }: { activeIO: LastIO | null }) {
+  const live = activeIO !== null;
+  const verdict = activeIO?.evidence.cache ?? null;
+  const isHit = verdict === "HIT" || verdict === "SEMANTIC_HIT";
+  const last = FLOW.length - 1;
+
+  return (
+    <Card>
+      <CardHeader
+        title="Execution Pipeline"
+        description={
+          isHit
+            ? `Cache ${verdict} (${activeIO?.evidence.cacheLayer ?? "cache"}) — skipped single-flight, adapter & provider.`
+            : "Every stage traversed by the inspected exchange — client back to client."
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeIO?.evidence.cacheGuard ? (
+              <Badge tone="miss">guard: {activeIO.evidence.cacheGuard}</Badge>
+            ) : null}
+            {activeIO?.evidence.fallback && activeIO.evidence.fallbackFrom ? (
+              <Badge tone="bypass">
+                failover: {activeIO.evidence.fallbackFrom} → {activeIO.evidence.provider ?? "?"}
+              </Badge>
+            ) : null}
+            <Badge tone={live ? "ok" : "neutral"} dot>
+              {live ? (verdict ?? "captured") : "no capture yet"}
+            </Badge>
+          </div>
+        }
+      />
+      <ol aria-label="Request pipeline stages" className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
+        {FLOW.map((stage, index) => {
+          const skipped =
+            (verdict === "HIT" && index >= 3 && index <= 6) ||
+            (verdict === "SEMANTIC_HIT" && index >= 4 && index <= 6);
+          return (
+            <li key={`${stage}-${index}`} className="flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "grid size-5 shrink-0 place-items-center rounded-full border border-line text-[11px] font-semibold tabular-nums",
+                  skipped
+                    ? "bg-sunken text-ink-3"
+                    : live
+                      ? index === last
+                        ? "bg-ok-soft text-ok"
+                        : "bg-accent-soft text-accent-ink"
+                      : "bg-sunken text-ink-3",
+                )}
+              >
+                {skipped ? "–" : index + 1}
+              </span>
+              <span
+                className={cn(
+                  "min-w-0 truncate text-[12px]",
+                  skipped ? "line-through text-ink-3" : live ? "text-ink-2" : "text-ink-3",
+                )}
+              >
+                {stage}
+              </span>
+              {index < last ? (
+                <IconChevronRight
+                  size={11}
+                  className={cn("shrink-0", live ? "text-accent-ink" : "text-line-strong")}
+                />
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+  );
 }
 
 function InspectorPanel({
@@ -119,176 +255,286 @@ function InspectorPanel({
   children: ReactNode;
 }) {
   return (
-    <Card className="flex min-w-0 flex-col">
+    <Card className="flex h-full min-w-0 flex-col">
       <CardTitle actions={badge}>{title}</CardTitle>
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
       {caption ? <p className="mt-2 text-[11px] leading-4 text-ink-3">{caption}</p> : null}
     </Card>
   );
 }
 
-function FlowStrip() {
-  return (
-    <Card>
-      <CardTitle>Architecture flow</CardTitle>
-      <div className="flex flex-wrap items-center gap-2">
-        {FLOW.map((node, index) => (
-          <span key={`${node}-${index}`} className="flex items-center gap-2">
-            {index > 0 ? (
-              <span aria-hidden="true" className="text-ink-3">
-                →
-              </span>
-            ) : null}
-            <span className="rounded-control border border-line bg-canvas px-2.5 py-1 text-[12px] text-ink-2">
-              {node}
-            </span>
-          </span>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-function InspectorPanels({ lastIO, chunks }: { lastIO: LastIO; chunks: number | null }) {
-  const evidence = lastIO.evidence;
-  const stream = lastIO.mode === "stream";
+function InspectorTabs({
+  entry,
+  chunks,
+  baseUrl,
+}: {
+  entry: LastIO;
+  chunks: number | null;
+  baseUrl: string;
+}) {
+  const [tab, setTab] = useState<InspectorTab>("overview");
+  const evidence = entry.evidence;
+  const stream = entry.mode === "stream";
   const verdict = evidence.cache;
 
-  const incoming = JSON.stringify(lastIO.payload, null, 2);
-  const canonical = prettyJson(lastIO.canonical);
+  const incoming = JSON.stringify(entry.payload, null, 2);
+  const canonical = prettyJson(entry.canonical);
+  const curlCmd = buildCurlCommand(entry, baseUrl);
 
-  const providerRequest = JSON.stringify(
+  const evidenceJson = JSON.stringify(
     {
       request_id: evidence.requestId,
       lane: evidence.lane,
       key_id: evidence.keyId ?? null,
       provider: evidence.provider,
       cache_verdict: verdict,
+      cache_layer: evidence.cacheLayer ?? null,
+      cache_guard: evidence.cacheGuard ?? null,
       cache_hash: evidence.cacheHash,
       latency_ms: evidence.latencyMs,
       ttft_ms: stream ? (evidence.ttftMs ?? evidence.latencyMs) : (evidence.ttftMs ?? null),
       coalesced: evidence.coalesced ?? null,
       fallback: evidence.fallback ?? null,
+      fallback_from: evidence.fallbackFrom ?? null,
+      fallback_model: evidence.fallbackModel ?? null,
       semantic_similarity: evidence.semanticSimilarity ?? null,
     },
     null,
     2,
   );
 
-  const providerResponse = JSON.stringify(
+  const responseMetaJson = JSON.stringify(
     {
-      mode: lastIO.mode,
+      mode: entry.mode,
       chunks: stream ? chunks : null,
-      usage: lastIO.usage ?? null,
-      error: lastIO.error ?? null,
+      usage: entry.usage ?? null,
+      reasoning_chars: entry.reasoning ? entry.reasoning.length : 0,
+      error: entry.error ?? null,
     },
     null,
     2,
   );
 
-  const preview =
-    lastIO.text.length === 0
-      ? "(empty response)"
-      : lastIO.text.length > 480
-        ? `${lastIO.text.slice(0, 480)}…`
-        : lastIO.text;
-  const finalText =
-    lastIO.text.trim().length > 0 ? lastIO.text : (lastIO.error ?? "(empty response)");
+  const finalText = entry.text.trim().length > 0 ? entry.text : (entry.error ?? "(empty response)");
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <InspectorPanel
-        title="Incoming Request"
-        caption="POST /v1/chat/completions · body as sent by the client"
+    <div className="space-y-4">
+      <div
+        role="tablist"
+        aria-label="Request inspector views"
+        className="inline-flex flex-wrap gap-1 rounded-control border border-line bg-surface p-1"
       >
-        <JsonBlock text={incoming} />
-      </InspectorPanel>
+        {(
+          [
+            { id: "overview", label: "Overview" },
+            { id: "request", label: "Request & Canonical" },
+            { id: "response", label: "Response & Trace" },
+            { id: "curl", label: "cURL" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={cn(
+              "rounded-[6px] px-3 py-1 text-[12px] transition-colors duration-150",
+              tab === item.id ? "bg-active font-medium text-ink" : "text-ink-3 hover:text-ink",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-      <InspectorPanel
-        title="Canonical Request"
-        caption="trimmed, key-sorted JSON · the gateway hashes this for the exact cache"
-      >
-        <JsonBlock text={canonical} />
-      </InspectorPanel>
+      {tab === "overview" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <InspectorPanel
+            title="Evidence Headers"
+            badge={
+              <span className="flex items-center gap-2">
+                <span className="font-mono text-[11px] text-ink-3">{evidence.provider ?? "—"}</span>
+                <Badge tone={verdictTone(verdict)}>{verdict ?? "no verdict"}</Badge>
+              </span>
+            }
+            caption="Verdict, cache layer, guard, failover and similarity headers returned by Relay."
+          >
+            <CopyableBlock label="headers & routing evidence" text={evidenceJson} />
+          </InspectorPanel>
 
-      <InspectorPanel
-        title="Provider Request"
-        badge={
-          <span className="flex items-center gap-2">
-            <span className="font-mono text-[11px] text-ink-3">{evidence.provider ?? "—"}</span>
-            <Badge tone={verdictTone(verdict)}>{verdict ?? "no verdict"}</Badge>
-          </span>
-        }
-        caption="evidence headers from the reply · x-latency-ms is the TTFT when mode is stream"
-      >
-        <JsonBlock text={providerRequest} />
-      </InspectorPanel>
+          <InspectorPanel title="Final Delivery Body" caption="Normalized response sent back to client">
+            <CopyableBlock label="response text" text={finalText} />
+          </InspectorPanel>
+        </div>
+      ) : null}
 
-      <InspectorPanel title="Provider Response" caption="usage and reply metadata from the provider lane">
-        <JsonBlock text={providerResponse} />
-      </InspectorPanel>
+      {tab === "request" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <InspectorPanel title="Incoming Request" caption="Body as sent by the client">
+            <CopyableBlock label="POST /v1/chat/completions" text={incoming} />
+          </InspectorPanel>
+          <InspectorPanel
+            title="Canonical Request"
+            caption="Trimmed, normalized & sorted — hashed into x-cache-hash"
+          >
+            <CopyableBlock label="canonical JSON" text={canonical} />
+          </InspectorPanel>
+        </div>
+      ) : null}
 
-      <InspectorPanel
-        title="Canonical Response"
-        badge={
-          lastIO.error ? (
-            <Badge tone="miss">error response</Badge>
+      {tab === "response" ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <InspectorPanel title="Provider Response Meta" caption="Mode, stream chunks and token usage">
+            <CopyableBlock label="usage · metadata" text={responseMetaJson} />
+          </InspectorPanel>
+          {entry.reasoning ? (
+            <InspectorPanel
+              title="Reasoning Trace"
+              badge={<Badge tone="accent">process</Badge>}
+              caption="Provider thinking trace kept separate from answer text"
+            >
+              <CopyableBlock label="reasoning_content" text={entry.reasoning}>
+                <p className="max-h-72 overflow-y-auto rounded-control border border-line bg-sunken p-3 text-[12px] leading-5 break-words whitespace-pre-wrap text-ink-2">
+                  {entry.reasoning}
+                </p>
+              </CopyableBlock>
+            </InspectorPanel>
           ) : (
-            <Badge tone="neutral">normalized by gateway</Badge>
-          )
-        }
-        caption={lastIO.error ? undefined : "reply text preview · full text in Final Response"}
-      >
-        {lastIO.error ? (
-          <p className="rounded-control border border-line bg-sunken p-3 text-[12px] leading-5 break-words whitespace-pre-wrap text-warn">
-            {lastIO.error}
-          </p>
-        ) : (
-          <p className="rounded-control border border-line bg-sunken p-3 text-[12px] leading-5 break-words whitespace-pre-wrap text-ink-2">
-            {preview}
-          </p>
-        )}
-      </InspectorPanel>
+            <InspectorPanel title="Delivery Output" caption="Verbatim response content">
+              <CopyableBlock label="delivery body" text={finalText} />
+            </InspectorPanel>
+          )}
+        </div>
+      ) : null}
 
-      <InspectorPanel title="Final Response" caption="exactly what the client received">
-        <pre className="max-h-[280px] overflow-y-auto rounded-control border border-line bg-sunken p-3 text-[12px] leading-5 break-words whitespace-pre-wrap text-ink">
-          {finalText}
-        </pre>
-      </InspectorPanel>
+      {tab === "curl" ? (
+        <InspectorPanel
+          title="Reproduce with cURL"
+          caption="Set $RELAY_GATEWAY_KEY to your registered lg_… key or swap for x-provider-key."
+        >
+          <CopyableBlock label="shell command" text={curlCmd} />
+        </InspectorPanel>
+      ) : null}
     </div>
   );
 }
 
-export function RequestInspector() {
-  const { lastIO } = useAppStore();
-  const clock = useClock(lastIO);
-  const { at, chunks } = useMatchedMeta(lastIO);
+function HistoryList({
+  items,
+  selectedId,
+  onSelect,
+  onClear,
+}: {
+  items: RequestHistoryEntry[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <Card padded={false} className="overflow-hidden lg:sticky lg:top-16">
+      <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-3.5 py-2.5">
+        <span className="text-[12px] font-semibold text-ink">
+          History <span className="font-mono text-[11px] font-normal text-ink-3">({items.length})</span>
+        </span>
+        <Button size="sm" variant="ghost" onClick={onClear}>
+          Clear
+        </Button>
+      </div>
+      <ul className="max-h-[65dvh] divide-y divide-line-subtle overflow-y-auto">
+        {items.map((item) => {
+          const active = item.id === selectedId;
+          const verdict = item.evidence.cache;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => onSelect(item.id)}
+                className={cn(
+                  "flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors duration-100",
+                  active ? "bg-active" : "hover:bg-wash",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Badge tone={verdictTone(verdict)}>{verdict ?? "ERR"}</Badge>
+                  <span className="font-mono text-[11px] text-ink-3 tabular-nums">
+                    {typeof item.evidence.latencyMs === "number"
+                      ? formatLatency(item.evidence.latencyMs)
+                      : "—"}
+                  </span>
+                </div>
+                <div className="truncate font-mono text-[11.5px] font-medium text-ink">
+                  {item.payload.model}
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-ink-3">
+                  <span className="truncate">{item.evidence.provider ?? "—"}</span>
+                  <span className="shrink-0 tabular-nums">{timeShort(item.at)}</span>
+                </div>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
 
-  const clockMatches = clock !== null && clock.anchor === lastIO;
+export default RequestInspector;
+
+export function RequestInspector() {
+  const { lastIO, requestHistory, selectedRequestId, selectRequest, clearHistory, connection } =
+    useAppStore();
+
+  const selected: LastIO | null = useMemo(() => {
+    if (requestHistory.length === 0) return lastIO;
+    return (
+      requestHistory.find((r) => r.id === selectedRequestId) ??
+      requestHistory[0] ??
+      lastIO
+    );
+  }, [lastIO, requestHistory, selectedRequestId]);
+
+  const clock = useClock(selected);
+  const { at, chunks } = useMatchedMeta(selected);
+  const clockMatches = clock !== null && clock.anchor === selected;
   const capturedAt = at ?? (clockMatches ? clock.capturedAt : null);
-  const age =
-    capturedAt !== null && clock !== null ? ageLabel(capturedAt, clock.now) : null;
+  const age = capturedAt !== null && clock !== null ? ageLabel(capturedAt, clock.now) : null;
 
   return (
     <PageShell
       title="Request Inspector"
-      sub={`Incoming → canonical → provider → canonical → final · ${
-        lastIO ? "last live request" : "no live request yet"
+      sub={`Incoming → Canonical → L1/L2 + Guard → Single-Flight → Adapter · ${
+        selected ? `${requestHistory.length || 1} captured` : "no live request yet"
       }`}
       actions={age ? <span className="text-[12px] text-ink-3 tabular-nums">{age}</span> : undefined}
     >
-      <FlowStrip />
-      {lastIO ? (
-        <InspectorPanels lastIO={lastIO} chunks={chunks} />
+      <StageStepper activeIO={selected} />
+      {selected ? (
+        <div
+          className={cn(
+            "grid items-start gap-4",
+            requestHistory.length > 0 && "lg:grid-cols-[260px_minmax(0,1fr)]",
+          )}
+        >
+          {requestHistory.length > 0 ? (
+            <HistoryList
+              items={requestHistory}
+              selectedId={selectedRequestId ?? requestHistory[0]?.id ?? null}
+              onSelect={selectRequest}
+              onClear={clearHistory}
+            />
+          ) : null}
+          <div className="min-w-0">
+            <InspectorTabs entry={selected} chunks={chunks} baseUrl={connection.baseUrl} />
+          </div>
+        </div>
       ) : (
         <EmptyState
           icon={<IconRequests size={20} />}
           title={EMPTY_COPY}
-          detail={
-            <Link
-              href="/playground"
-              className="text-[12px] font-medium text-accent-ink hover:underline"
-            >
+          detail="Every exchange this tab sends appears in the request history feed with canonical payloads, guard verdicts and copyable cURL."
+          action={
+            <Link href="/playground" className={buttonClasses("primary", "md")}>
               Open Playground
             </Link>
           }

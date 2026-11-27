@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/AhmedAbdelgelel/Relay/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedAbdelgelel/Relay/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Tests: 374 core + 112 UI](https://img.shields.io/badge/tests-374%20core%20%2B%20112%20UI-brightgreen)](tests/)
+[![Tests: 399 core + 123 UI](https://img.shields.io/badge/tests-399%20core%20%2B%20123%20UI-brightgreen)](tests/)
 [![Runtime: Node 24](https://img.shields.io/badge/runtime-Node%2024-339933)](Dockerfile)
 
 Relay is an OpenAI-compatible gateway with **two cache layers** in front of your LLM providers. It answers repeated requests from memory, answers safe near-duplicates from a semantic layer, and only calls the provider on a real miss. Every reply carries headers that say which layer answered and why.
@@ -32,9 +32,10 @@ client request
 
 ### Layer 2 — semantic cache
 
-- Request text is embedded, then the nearest stored answers for the same tenant/provider/model are retrieved.
+- Request text is embedded, then the nearest stored answers for the same tenant/provider/model are retrieved from a store bucketed by that key (unit-vector dot products, no full scan across other tenants).
 - A hit is served **only if** the similarity clears `SEMANTIC_THRESHOLD` **and** the reuse-policy gate passes: tenant, provider, model, temperature, `max_tokens`, system-prompt fingerprint and policy version must all match.
 - Requests that set `top_p` or `stop` skip the semantic layer (the stored row cannot prove those sampling settings match); the exact layer still caches them.
+- Query embeddings are memoized in a bounded per-process LRU (`EMBEDDING_CACHE_ENTRIES`, default 512) and concurrent identical queries share one inference; a semantic hit normally does no embedding work at all.
 - Only successful, non-empty normalized answers are admitted. Provider errors, empty answers and streams are never cached.
 - Default threshold is `0.95`: measured to serve duplicate/formatting variants safely. Lower values trade safety for paraphrase hits; see the policy section below.
 
@@ -130,6 +131,74 @@ A real gateway was run with `PROVIDER=opencode`, `OPENCODE_MODEL=deepseek-v4.1-f
 
 All six requests returned `200` and `x-provider: opencode`; `/metrics` reported `exact_hits=3`, `exact_misses=3`, `provider_requests=3`, `provider_calls_avoided=3`. The exact-cache layer kept the repeat latency flat (~7 ms) even at 64 KB and with a real remote provider. These are single-run numbers on the current network, not a stable latency benchmark — use the hermetic table above for reproducibility.
 
+### Long live cache/policy benchmark
+
+```bash
+npm run bench:live-cache        # full run, ~27 real provider calls
+npm run test:live:cache         # same long test under the test-oriented alias
+npm run bench:live-cache -- --quick --label quick
+```
+
+This is the long, real-upstream test: it boots the actual gateway pipeline and
+drives OpenCode Go with **DeepSeek V4.1 Flash only** (every generated request
+uses that model; embeddings are the local ONNX model, so no second LLM passes
+through the cache). It needs `OPENCODE_API_KEY` in the gitignored `.env` and is
+opt-in because it spends tokens; it is never part of `npm test`.
+
+It measures/asserts:
+
+- exact MISS vs exact HIT (sequential + concurrent), canonical identity, temperature identity;
+- semantic HIT similarity + all reuse-policy gates: threshold, provider, tenant, model, `temperature`, `max_tokens`, system fingerprint, policy version, empty content, `top_p`/`stop` bypass;
+- single-flight coalescing under a 25-request stampede;
+- memory LRU vs Redis exact-cache layers;
+- 8 KB / 64 KB exact hits;
+- TTL expiry on both layers;
+- Redis-outage degradation (MISS, never 5xx);
+- stream and anonymous-lane bypass;
+- the full pure policy matrix and exact-key identity matrix.
+
+Single-run result on an 8-core / 8 GB Windows host (hit-path p50, milliseconds):
+
+| Measurement | Before enhancement | After enhancement |
+|---|---:|---:|
+| semantic HIT, 100 sequential | 29.9 | 15.5 |
+| semantic HIT, 200 requests @ concurrency 20 | 294.8 | 17.2 |
+| repeated embedding of the same query | 12.3 ms | 0.0053 ms (5.3 µs) |
+| 1,000-row semantic-store lookup | 2.2 | 1.6 |
+| exact HIT, direct `cache.get` | < 0.001 | < 0.001 |
+| provider calls on any HIT row | 0 | 0 |
+| benchmark checks | 105/105 | 104/104 |
+
+The check-count difference is one removed assertion: the first revision required
+the reasoning model's visible content to be non-empty on every anonymous call,
+but a reasoning budget can legally consume the visible answer (the README warns
+about this). That was a model-behavior assertion, not a cache assertion; the
+replacement still proves the anonymous lane did real provider work.
+
+An ablation with the same code but the embedding cache disabled measured 41.2 ms
+sequential and 649.5 ms concurrent semantic hits, so the drop is attributable to
+that cache rather than to run-to-run noise. The gains come from four changes
+found by the benchmark: a bounded `CachedEmbedding` LRU with in-flight
+coalescing (semantic queries were re-embedded on every hit), a bucketed
+`InMemoryVectorStore` with unit-vector dot products and O(1) hit accounting,
+non-blocking analytics `recordHit`, and `performance.now()` cache-lookup timing
+(`avg_cache_lookup_ms` used to be a meaningless `0`).
+Exact-cache latency is unaffected by these changes; its concurrent HTTP numbers
+move with machine load, while direct store reads stay sub-microsecond. Full
+before/after artifacts (JSON + Markdown, no key material) are in
+`evaluation/live-opencode-cache-report.md`.
+
+### Agent mode for large tasks
+
+Large tasks ("build me a portfolio website") fail as one monolithic completion:
+the generation needs minutes and runs into proxy/upstream timeouts. The web
+control plane therefore ships an **Agent** page: the model first returns a small
+ordered plan (one artifact per step), then each step runs as its own cached
+gateway request with a bounded output, with stop/resume and a copyable/download
+bundle. The gateway itself is unchanged — the agent is browser-side
+orchestration over `POST /v1/chat/completions`, so every step still gets
+`x-cache` verdicts and tenant usage.
+
 ## Supported API surface
 
 Relay deliberately implements a **subset** of the OpenAI Chat Completions API. Fields outside this table are rejected with a named `400` before any provider or cache work — never silently dropped.
@@ -166,10 +235,11 @@ npm run typecheck
 npm run bench               # cache correctness/accounting (44/44 assertions)
 npm run bench:large-context # large-context cache table above
 npm run bench:perf          # concurrency/mixed-traffic performance benchmark
+npm run bench:live-cache    # opt-in real OpenCode Go / DeepSeek Flash cache+policy run (spends tokens)
 cd web && npm test && npm run build
 ```
 
-The suite covers exact/semantic cache behavior, tenant isolation, the request schema, provider adapters, security/secret redaction, malformed providers, cache outages, timeouts, retries, single-flight, and the Next.js control plane (112 UI tests).
+The suite covers exact/semantic cache behavior, tenant isolation, the request schema, provider adapters, security/secret redaction, malformed providers, cache outages, timeouts, retries, single-flight, embedding-cache/vector-store hot paths, and the Next.js control plane (123 UI tests, including the agent runner and the control-plane shell).
 
 ## Configuration (highlights)
 
@@ -184,6 +254,7 @@ The suite covers exact/semantic cache behavior, tenant isolation, the request sc
 | `CACHE_ENABLED` / `CACHE_TTL_S` | `true` / `3600` | Exact-cache switch and TTL |
 | `REDIS_URL` | — | Use Redis for the exact cache instead of in-memory LRU |
 | `SEMANTIC_ENABLED` / `SEMANTIC_THRESHOLD` | `true` / `0.95` | Semantic layer switch and cutoff |
+| `EMBEDDING_CACHE_ENTRIES` | `512` | Bounded LRU of query embeddings in front of the semantic layer; `0` disables it |
 | `SEMANTIC_STORE` / `DATABASE_URL` | `memory` / — | `pgvector` for a persistent semantic store |
 | `GATEWAY_API_KEYS` | — | Optional dev seed keys (`tenant:provider:name:key`) |
 | `CRED_ENC_KEY` | — | Encryption key for stored provider credentials (required with `DATABASE_URL`) |

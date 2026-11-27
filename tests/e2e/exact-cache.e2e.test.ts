@@ -549,3 +549,18 @@ describe("error responses never enter the cache (INV-8)", () => {
     await app.close();
   });
 });
+
+describe("cache lookup observability", () => {
+  it("records sub-millisecond exact-cache lookup latency instead of a Date.now() zero", async () => {
+    const provider = new ScriptedProvider("mock");
+    const { app } = makeApp({ auth: lanes.auth, provider });
+    await chat(app, lanes.laneFor("mock").key, body("latency probe"));
+    await chat(app, lanes.laneFor("mock").key, body("latency probe"));
+    const m = metrics.snapshot();
+    expect(m.cache_lookups).toBe(2);
+    expect(m.cache_latency_ms_total).toBeGreaterThan(0);
+    expect(m.avg_cache_lookup_ms).toBeGreaterThan(0);
+    expect(m.avg_cache_lookup_ms).toBeLessThan(50);
+    await app.close();
+  });
+});

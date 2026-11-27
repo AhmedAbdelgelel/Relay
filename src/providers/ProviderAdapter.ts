@@ -3,6 +3,8 @@ import type { ChatRequest, ChatResponse, TokenUsage } from "../domain/types.js";
 
 export interface StreamChunk {
   delta: string;
+  /** Reasoning delta (see ChatResponse.reasoning). Never normalized. */
+  reasoningDelta?: string;
   usage?: TokenUsage;
 }
 
@@ -17,6 +19,7 @@ export interface ProviderCapabilities {
 
 export interface ProviderAdapter {
   readonly name: string;
+  readonly defaultModel?: string;
   readonly capabilities: ProviderCapabilities;
   /**
    * True when the adapter can authenticate upstream calls it needs to make:

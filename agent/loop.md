@@ -181,18 +181,74 @@ History only; implementation tracked in T23–T27.
 
 **T40 — production-readiness/SSRF/secrets.** SSRF-hardened `base_url` validation (private/loopback/link-local/metadata/reserved/DNS; `ALLOW_PRIVATE_PROVIDER_URLS` opt-in; redirects blocked); provider-error redaction; 512 KiB body cap; secret-redaction and auth coverage tests. **API:** `POST /v1/register`, `POST/GET /v1/connections` `400` for rejected `base_url`; tests `base-url-security` + `secret-redaction`.
 
+
+### T41 — Live OpenCode cache/policy benchmark — completed
+**Goal:** measure the two cache layers and every reuse policy against a real
+OpenCode Go / DeepSeek V4.1 Flash upstream, not a mock.
+**Files:** `scripts/bench/live-cache.ts`, `package.json` (`npm run bench:live-cache`).
+**API:** none. **Acceptance:** opt-in script reads `OPENCODE_API_KEY` from the
+gitignored `.env`; 104 checks cover exact MISS/HIT, semantic threshold and all
+policy drift gates, single-flight, memory vs Redis, 8/64 KB contexts, TTL,
+cache-outage degradation, stream/anonymous bypass, the full policy matrix and
+exact-key identity; JSON + Markdown evidence written to `evaluation/`.
+
+### T42 — Semantic hot-path performance — completed
+**Baseline findings:** semantic HIT p50 29.9 ms (sequential) / 294.8 ms at
+concurrency 20 because every query re-ran the ONNX embedder; a 1,000-row
+vector-store lookup took 2.2 ms (full scan); `avg_cache_lookup_ms` was always
+0 because the route timed a sync Map/Redis get with `Date.now()`; every
+semantic HIT awaited an analytics `recordHit` write before replying.
+**Fixes:** `CachedEmbedding` (bounded LRU + in-flight coalescing,
+`EMBEDDING_CACHE_ENTRIES`, default 512); bucketed `InMemoryVectorStore` with
+unit-vector dot products, O(1) `recordHit` and a min-expiry watermark;
+non-blocking `recordHit`; `performance.now()` cache timing.
+**Files:** `src/embeddings/CachedEmbedding.ts`, `src/embeddings/factory.ts`,
+`src/cache/InMemoryVectorStore.ts`, `src/api/routes/chat.ts`,
+`src/infrastructure/config.ts`.
+**Acceptance:** hermetic suite green; live benchmark rerun shows the before/after
+table in `evaluation/live-opencode-cache-report.md`.
+
+### T43 — Benchmark evidence/docs — completed
+**Goal:** make the live numbers reproducible and document the new knob.
+**Files:** `README.md`, `.env.example`, `agent/implementation.md`,
+`agent/tests.md`, `evaluation/live-opencode-cache-report.md`,
+`evaluation/live-opencode-cache-{baseline,no-embed-cache,enhanced}.{json,md}`.
+**Acceptance:** every number in the report is backed by the JSON artifact; no key
+material in any committed file; `npm test` and `npm run typecheck` green.
+
+
+### T44 — Agent mode for large tasks + long-call timeouts — completed
+**Goal:** large tasks ("build a portfolio website") failed with 504 aborts:
+one monolithic completion needed minutes of generation and hit the 90 s
+gateway upstream timeout (and before the previous fix, the 30 s Next dev
+proxy default).
+**Changes:** agent workflow — one small bounded planning call returns an
+ordered step list (JSON, `max_tokens` 2000), then each step is its own cached
+gateway request (`max_tokens` 8000, temperature 0) with progress, stop/resume
+and a copyable/downloadable bundle. Timeouts raised and aligned:
+`UPSTREAM_TIMEOUT_MS` 90000 -> 240000 (`.env`), Next dev
+`experimental.proxyTimeout` 120000 -> 300000 (`web/next.config.ts`).
+**Files:** `web/src/lib/agent.ts`, `web/src/lib/agent.test.tsx`,
+`web/src/app/agent/page.tsx`, `web/src/components/shell/Sidebar.tsx`,
+`web/next.config.ts`, `.env`.
+**API:** none (browser-side orchestration of POST /v1/chat/completions).
+**Acceptance:** web suite green (122 tests incl. 10 new agent tests); live
+two-phase run through the web proxy: plan 15.2 s + 44.6 s step call both 200
+with verdict headers; every request stays far below the timeouts.
+
 ## Runbook
 
 ```bash
 npm install
 npm run dev            # gateway http://localhost:3000 (mock provider)
 npm run build && npm start
-npm test               # hermetic: 29 files passed, 4 skipped; 374 passed, 11 skipped
+npm test               # hermetic: 32 files passed, 4 skipped; 399 passed, 11 skipped
 npm run typecheck
 npm run eval           # controlled-cosine threshold sweep -> evaluation/report.md
 npm run eval:real      # real ONNX-embedding eval -> evaluation/real-embeddings-report.md
 npm run bench          # cache-correctness benchmark (44/44 assertions)
 npm run bench:perf     # repeatable perf benchmark (100k requests; --quick smoke)
+npm run bench:live-cache  # opt-in real OpenCode Go / DeepSeek Flash cache+policy run (spends tokens)
 
 cd web && npm install
 npm run dev            # UI http://localhost:3001 (gateway must be running)
@@ -241,10 +297,13 @@ Derived: `semantic_lookups`, `avg_semantic_score`, `cache_lookups`,
 
 ### Tests + live spend
 
-`npm test` is hermetic (29 files passed / 4 skipped; 374 passed / 11 skipped);
+`npm test` is hermetic (32 files passed / 4 skipped; 399 passed / 11 skipped);
 live suites are opt-in: `OPENROUTER_LIVE_TEST=1` + `OPEN_ROUTER_KEY` (free `:free`
 models, `npm run test:live`), `GEMINI_LIVE_TEST=1`, `EMBEDDING_LIVE_TEST=1`,
-`REDIS_LIVE_TEST=1`. A key in `.env` alone never triggers live calls.
+`REDIS_LIVE_TEST=1`. The long cache/policy run is `npm run bench:live-cache`
+(or `npm run test:live:cache`): it needs `OPENCODE_API_KEY`, spends OpenCode Go
+tokens, and writes the JSON/Markdown evidence under `evaluation/`. A key in
+`.env` alone never triggers live calls from `npm test`.
 
 ### Health triage
 
@@ -254,5 +313,3 @@ BYPASS, no accounting. Cache/Redis/pgvector down → MISS + failure counters, ne
 5xx. Provider errors → 429/502/504 per mapping. Config typos fail boot.
 Provider-specific model ids retry/fail within their provider (no cross-vendor
 failover). See `SECURITY.md` for the threat model and limits.
-
-

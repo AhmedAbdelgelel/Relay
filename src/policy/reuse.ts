@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { ChatRequest } from "../domain/types.js";
 import type { SemanticHit } from "../cache/SemanticCacheStore.js";
+import { checkLexicalCompatibility, extractLatestUserText } from "./lexicalGuard.js";
 
 export interface ReuseDecision {
   reusable: boolean;
@@ -25,10 +26,25 @@ export function systemFingerprint(req: ChatRequest): string {
   return createHash("sha256").update(systems.join("\n"), "utf8").digest("hex");
 }
 
+/**
+ * Fingerprint of prior non-system conversation turns (everything before the
+ * active final message). Single-turn requests yield `""` so legacy single-turn
+ * rows and fresh single-turn queries agree without overhead.
+ */
+export function historyFingerprint(req: ChatRequest): string {
+  const nonSystem = req.messages.filter((m) => m.role !== "system");
+  if (nonSystem.length <= 1) return "";
+  const prior = nonSystem
+    .slice(0, -1)
+    .map((m) => `${m.role}:${m.content.trim()}`)
+    .join("\n");
+  return createHash("sha256").update(prior, "utf8").digest("hex");
+}
+
 export function isReusableSemantic(
   req: ChatRequest,
   candidate: SemanticHit,
-  opts: { provider: string; threshold: number; tenant: string },
+  opts: { provider: string; threshold: number; tenant: string; lexicalGuard?: boolean },
 ): ReuseDecision {
   if (candidate.provider !== opts.provider) {
     return { reusable: false, reason: "provider-mismatch" };
@@ -58,6 +74,9 @@ export function isReusableSemantic(
   if (candidate.systemFingerprint != null && candidate.systemFingerprint !== systemFingerprint(req)) {
     return { reusable: false, reason: "system-fingerprint-mismatch" };
   }
+  if (candidate.historyFingerprint != null && candidate.historyFingerprint !== historyFingerprint(req)) {
+    return { reusable: false, reason: "history-fingerprint-mismatch" };
+  }
   if (candidate.policyVersion != null && candidate.policyVersion !== POLICY_VERSION) {
     return { reusable: false, reason: "policy-version-mismatch" };
   }
@@ -66,6 +85,12 @@ export function isReusableSemantic(
   }
   if (typeof candidate.content !== "string" || candidate.content.trim() === "") {
     return { reusable: false, reason: "empty-content" };
+  }
+  if (opts.lexicalGuard !== false && candidate.promptText) {
+    const lexical = checkLexicalCompatibility(candidate.promptText, extractLatestUserText(req));
+    if (!lexical.ok) {
+      return { reusable: false, reason: lexical.reason };
+    }
   }
   return { reusable: true, reason: "ok" };
 }

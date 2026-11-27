@@ -6,6 +6,7 @@ import type { ApiKeyStore } from "../../auth/ApiKeyStore.js";
 import type { CredentialStore } from "../../auth/CredentialStore.js";
 import { PROVIDER_NAMES, type GatewayConfig } from "../../infrastructure/config.js";
 import { log } from "../../infrastructure/logger.js";
+import { createRegisterRateLimiter } from "../security.js";
 import { BaseUrlSchema, providerUrlPolicy, validateProviderBaseUrl } from "./baseUrl.js";
 
 export interface RegisterRouteDeps {
@@ -14,11 +15,11 @@ export interface RegisterRouteDeps {
 }
 
 const BodySchema = z.object({
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "name is required").max(256, "name must be at most 256 characters"),
   provider: z.enum(PROVIDER_NAMES, {
     errorMap: () => ({ message: `provider must be one of ${PROVIDER_NAMES.join("|")}` }),
   }),
-  provider_key: z.string().min(1, "provider_key is required"),
+  provider_key: z.string().min(1, "provider_key is required").max(4096, "provider_key is too long"),
   base_url: BaseUrlSchema.optional(),
 });
 
@@ -27,7 +28,8 @@ export function registerRegisterRoutes(
   cfg: GatewayConfig,
   deps: RegisterRouteDeps,
 ): void {
-  app.post("/v1/register", async (request, reply) => {
+  const rateLimiter = createRegisterRateLimiter({ maxPerWindow: cfg.registerRateLimitPerMin ?? 60 });
+  app.post("/v1/register", { preHandler: rateLimiter }, async (request, reply) => {
     const requestId = (request.headers["x-request-id"] as string) || randomUUID();
     reply.header("x-request-id", requestId);
 

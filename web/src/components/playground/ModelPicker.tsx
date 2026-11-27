@@ -63,12 +63,13 @@ export function ModelPicker({
   const { connection, health } = useAppStore();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<"all" | "free">("all");
+  const [search, setSearch] = useState("");
   const [custom, setCustom] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [liveFree, setLiveFree] = useState<string[] | null>(null);
-  const [liveConfigured, setLiveConfigured] = useState<string[] | null>(null);
+  const [liveConfigured, setLiveConfigured] = useState<{ provider: string; models: string[] }[] | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -110,23 +111,32 @@ export function ModelPicker({
       base.openrouter = [...curated, ...liveFree.filter((id) => !curated.includes(id))];
     }
     if (liveConfigured) {
-      for (const configured of liveConfigured) {
-        const group = providerForModel(configured, "google");
-        if (!base[group]) base[group] = [];
-        if (!base[group].includes(configured)) base[group].push(configured);
+      // Group by the provider id from GET /providers, not by model prefix:
+      // OpenCode-hosted ids such as glm-5.3 have no routing prefix and would
+      // otherwise be misgrouped under the active/default provider.
+      for (const entry of liveConfigured) {
+        if (!base[entry.provider]) base[entry.provider] = [];
+        for (const configured of entry.models) {
+          if (!base[entry.provider]!.includes(configured)) base[entry.provider]!.push(configured);
+        }
       }
     }
+    const q = search.trim().toLowerCase();
     return PROVIDER_ORDER.map((id) => {
-      const models = [...new Set(base[id])].filter((m) => filter === "all" || isFreeModel(m));
+      const models = [...new Set(base[id])].filter((m) => {
+        if (filter === "free" && !isFreeModel(m)) return false;
+        if (q && !m.toLowerCase().includes(q) && !id.toLowerCase().includes(q)) return false;
+        return true;
+      });
       return { id, label: PROVIDERS[id]?.label ?? id, models };
     }).filter((group) => group.models.length > 0);
-  }, [filter, liveFree, liveConfigured]);
+  }, [filter, liveFree, liveConfigured, search]);
 
   const freeCount = useMemo(() => {
     const all = new Set<string>();
     for (const id of PROVIDER_ORDER) for (const m of PROVIDERS[id].models) all.add(m);
     for (const m of liveFree ?? []) all.add(m);
-    for (const m of liveConfigured ?? []) all.add(m);
+    for (const entry of liveConfigured ?? []) for (const m of entry.models) all.add(m);
     return [...all].filter(isFreeModel).length;
   }, [liveFree, liveConfigured]);
 
@@ -144,7 +154,7 @@ export function ModelPicker({
       fetchFreeOpenRouterModels(controller.signal),
       new GatewayClient(connection)
         .providers(controller.signal)
-        .then((providers) => providers.flatMap((p) => p.models)),
+        .then((providers) => providers.map((p) => ({ provider: catalogProviderId(p.id), models: p.models }))),
     ]);
     if (controller.signal.aborted) return;
     if (free.status === "fulfilled") {
@@ -165,7 +175,7 @@ export function ModelPicker({
     if (next) pick(next);
   };
 
-  const subLabel = providerDisplayLabel(
+  const providerLabel = providerDisplayLabel(
     providerForModel(model, catalogProviderId(health?.provider)),
   );
 
@@ -185,20 +195,28 @@ export function ModelPicker({
         type="button"
         aria-expanded={open}
         aria-haspopup="listbox"
+        aria-label={`Model ${model}`}
         onClick={() => setOpen((prev) => !prev)}
-        className="flex h-9 w-full items-center gap-2 rounded-control border border-line bg-canvas px-2 text-left transition-colors duration-150 hover:bg-wash"
+        className={cn(
+          "flex h-10 w-full items-center gap-2 rounded-control border border-line bg-canvas px-2.5 text-left transition-colors duration-150 hover:bg-wash",
+          open && "border-line-strong",
+        )}
       >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[12px] font-medium text-ink">{model}</span>
-          <span className="block truncate text-[10px] text-ink-3">
-            {subLabel} · routes by model id
-          </span>
+        <span
+          aria-hidden="true"
+          className="grid size-5 shrink-0 place-items-center rounded-[5px] bg-neutral-soft text-[10px] font-semibold text-ink-2"
+        >
+          {providerLabel.slice(0, 1).toUpperCase()}
         </span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{model}</span>
         {isFreeModel(model) ? (
-          <span className="shrink-0 rounded-pill bg-ok-soft px-1.5 py-0.5 text-[10px] font-medium text-ok">
+          <span className="shrink-0 rounded-pill bg-ok-soft px-1.5 py-0.5 text-[10px] leading-4 font-medium text-ok">
             $0
           </span>
         ) : null}
+        <span className="hidden shrink-0 rounded-pill border border-line-subtle bg-neutral-soft px-2 py-0.5 text-[10.5px] leading-4 font-medium text-ink-2 sm:inline">
+          {providerLabel}
+        </span>
         <IconChevronDown
           size={14}
           className={cn("shrink-0 text-ink-3 transition-transform duration-150", open && "rotate-180")}
@@ -206,9 +224,9 @@ export function ModelPicker({
       </button>
 
       {open ? (
-        <div className="mt-1 overflow-hidden rounded-card border border-line bg-canvas">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-2 py-1.5">
-            <div className="flex items-center gap-1">
+        <div className="pop-enter absolute inset-x-0 top-full z-20 mt-1 flex max-h-[min(70dvh,440px)] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-pop">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-subtle px-2 py-1.5">
+            <div className="flex items-center gap-0.5">
               {(["all", "free"] as const).map((option) => (
                 <button
                   key={option}
@@ -216,7 +234,7 @@ export function ModelPicker({
                   aria-pressed={filter === option}
                   onClick={() => setFilter(option)}
                   className={cn(
-                    "rounded-pill px-2 py-0.5 text-[11px] transition-colors duration-150",
+                    "h-7 rounded-pill px-2 text-[11px] transition-colors duration-150",
                     filter === option
                       ? "bg-active font-medium text-ink"
                       : "text-ink-2 hover:bg-wash hover:text-ink",
@@ -231,14 +249,28 @@ export function ModelPicker({
               onClick={() => void refresh()}
               disabled={refreshing}
               title="Fetch the live $0 OpenRouter list and the gateway's configured models"
-              className="flex items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] text-ink-2 transition-colors duration-150 hover:bg-wash hover:text-ink disabled:opacity-50"
+              className="flex h-7 items-center gap-1 rounded-pill px-2 text-[11px] text-ink-2 transition-colors duration-150 hover:bg-wash hover:text-ink disabled:opacity-50"
             >
               <IconRefresh size={12} className={cn(refreshing && "animate-spin")} />
               Refresh
             </button>
           </div>
+          <div className="shrink-0 border-b border-line-subtle bg-canvas/50 px-2 py-1.5">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search models or providers…"
+              aria-label="Filter models"
+              className="h-7 w-full rounded-control border border-line bg-canvas px-2 text-[11.5px] text-ink placeholder:text-placeholder focus:border-line-strong focus:outline-none"
+            />
+          </div>
 
-          <div role="listbox" aria-label="Model" className="max-h-56 overflow-y-auto p-1">
+          <div
+            role="listbox"
+            aria-label="Model"
+            className="min-h-0 flex-1 overflow-y-auto p-1"
+          >
             {groups.length === 0 ? (
               <p className="px-2 py-3 text-center text-[11px] text-ink-3">
                 No $0 models in the list — press Refresh for the live list.
@@ -265,7 +297,7 @@ export function ModelPicker({
                     >
                       <span className="min-w-0 flex-1 truncate">{option}</span>
                       {isFreeModel(option) ? (
-                        <span className="shrink-0 rounded-pill bg-ok-soft px-1.5 py-0.5 text-[10px] font-medium text-ok">
+                        <span className="shrink-0 rounded-pill bg-ok-soft px-1.5 py-0.5 text-[10px] leading-4 font-medium text-ok">
                           $0
                         </span>
                       ) : null}
@@ -278,7 +310,7 @@ export function ModelPicker({
 
           <form
             onSubmit={onCustomSubmit}
-            className="flex items-center gap-1.5 border-t border-line px-2 py-1.5"
+            className="flex shrink-0 items-center gap-1.5 border-t border-line-subtle bg-canvas px-2 py-1.5"
           >
             <input
               type="text"
@@ -297,7 +329,7 @@ export function ModelPicker({
         </div>
       ) : null}
 
-      <p aria-live="polite" className="mt-1 text-[11px] text-ink-3">
+      <p aria-live="polite" className="mt-1.5 text-[11px] leading-4 text-ink-3">
         {statusText} · {isFreeModel(model) ? "$0 tier — billed zero" : "billed by your provider"}
       </p>
     </div>

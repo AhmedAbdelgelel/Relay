@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Card, type BadgeTone } from "@/components/ui";
+import { Badge, Button, Card, CardFooter } from "@/components/ui";
+import { IconShield } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
+import type { BreakerStatus } from "@/lib/types";
 
 export interface ProviderCardData {
   id: string;
@@ -11,6 +13,7 @@ export interface ProviderCardData {
   models: string[];
   configured: boolean;
   active: boolean;
+  health?: BreakerStatus;
 }
 
 export type ProviderRenderState = "live" | "offline" | "checking";
@@ -21,21 +24,27 @@ export interface ProviderKeyConnection {
   endpoint: string;
 }
 
-/** Show up to 8 models; the rest stay behind an aria-expanded "+N more". */
-const MAX_VISIBLE_MODELS = 8;
+/** Show up to 6 models; the rest stay behind an aria-expanded "+N more". */
+const MAX_VISIBLE_MODELS = 6;
 
+const CHIP =
+  "max-w-full truncate rounded-[6px] border border-line-subtle bg-canvas px-1.5 py-0.5 font-mono text-[11px] leading-4 text-ink-2";
+
+/**
+ * Model ids as chips. All ids stay reachable: the first six render, the
+ * overflow sits behind "+N more" (the hidden ids are also listed in the
+ * button title), so a provider with a long catalog never bloats the card.
+ */
 function ModelChips({ models }: { models: string[] }) {
   const [expanded, setExpanded] = useState(false);
   const overflow = models.length - MAX_VISIBLE_MODELS;
   const visible = expanded || overflow <= 0 ? models : models.slice(0, MAX_VISIBLE_MODELS);
+  const hidden = models.slice(MAX_VISIBLE_MODELS);
 
   return (
-    <span className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center gap-1">
       {visible.map((model) => (
-        <span
-          key={model}
-          className="rounded-pill border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] text-ink-2"
-        >
+        <span key={model} title={model} className={CHIP}>
           {model}
         </span>
       ))}
@@ -43,22 +52,50 @@ function ModelChips({ models }: { models: string[] }) {
         <button
           type="button"
           aria-expanded={expanded}
+          title={hidden.join(", ")}
           onClick={() => setExpanded((value) => !value)}
-          className="rounded-pill border border-line px-2 py-0.5 text-[11px] text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
+          className="h-8 rounded-[6px] border border-line px-2.5 text-[11px] leading-4 text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
         >
           {expanded ? "Show less" : `+${overflow} more`}
         </button>
       ) : null}
+    </div>
+  );
+}
+
+/** First-letter tile; the brand gradient marks the active/default provider. */
+function Monogram({ label, id, active }: { label: string; id: string; active: boolean }) {
+  const letter = (label.trim() || id.trim() || "?").charAt(0).toUpperCase();
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid size-8 shrink-0 place-items-center rounded-control text-[13px] font-semibold shadow-card",
+        active ? "bg-brand text-white" : "border border-line bg-sunken text-ink-2",
+      )}
+    >
+      {letter}
     </span>
   );
 }
 
+/** Single source of truth for the status dot + label (no duplicated badge row). */
+function statusView(
+  state: ProviderRenderState,
+  configured: boolean,
+): { dot: string; label: string } {
+  if (state === "offline") return { dot: "bg-ink-3", label: "Unknown (offline)" };
+  if (state === "checking") return { dot: "bg-warn animate-pulse", label: "Checking…" };
+  return configured
+    ? { dot: "bg-ok", label: "Connected" }
+    : { dot: "bg-ink-3", label: "Not configured" };
+}
+
 /**
- * One provider card: status dot + label (+ "· default"), status pill and the
- * endpoint / models / status rows (legacy liveProviderCards shape). With a
- * registered gateway key the card also shows "your key": the tenant's stored
- * credential row (POST /v1/connections) or a Connect button that preselects
- * the connect form.
+ * One provider card: monogram + name + a single status line (+ "default"
+ * badge for the active provider), then endpoint and model chips, and a footer
+ * for the tenant credential ("your key" / Connect). The footer sits on
+ * mt-auto so cards in a row share the same height and bottom line.
  */
 export function ProviderCard({
   provider,
@@ -72,93 +109,96 @@ export function ProviderCard({
   /** Present when a gateway key is adopted: preselects the connect form. */
   onConnect?: (providerId: string) => void;
 }) {
-  const connected = state === "live" && provider.configured;
-  const pill: { tone: BadgeTone; text: string } =
-    state === "offline"
-      ? { tone: "miss", text: "Unknown (offline)" }
-      : state === "checking"
-        ? { tone: "neutral", text: "Checking…" }
-        : provider.configured
-          ? { tone: "hit", text: "Connected" }
-          : { tone: "neutral", text: "Not configured" };
-  const statusNote =
-    state === "offline"
-      ? "unknown (offline)"
-      : state === "checking"
-        ? "waiting for /providers"
-        : provider.configured
-          ? "Connected"
-          : "Not configured";
+  const status = statusView(state, provider.configured);
+  const live = state === "live";
+  const models = provider.models ?? [];
 
   return (
-    <Card className="h-full">
-      <div className="flex items-start gap-2">
-        <span
-          aria-hidden="true"
-          className={cn(
-            "mt-[6px] size-2 shrink-0 rounded-full",
-            connected ? "bg-ok" : "bg-ink-3",
-          )}
-        />
-        <h3 className="min-w-0 text-[14px] font-medium text-ink">
-          {provider.label}
-          {provider.active ? (
-            <span className="ml-1.5 font-mono text-[11px] font-normal text-ink-3">· default</span>
-          ) : null}
-        </h3>
-        <span className="ml-auto shrink-0">
-          <Badge tone={pill.tone}>{pill.text}</Badge>
-        </span>
+    <Card padded={false} className="flex h-full min-w-0 flex-col">
+      <div className="flex items-start gap-2.5 px-4 pt-4 pb-3">
+        <Monogram label={provider.label} id={provider.id} active={provider.active} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <h3 className="min-w-0 truncate text-[13px] leading-5 font-semibold text-ink">
+              {provider.label}
+            </h3>
+            {provider.active ? <Badge tone="accent">default</Badge> : null}
+            {provider.health ? (
+              <Badge
+                tone={
+                  provider.health.state === "open"
+                    ? "err"
+                    : provider.health.state === "half_open"
+                      ? "miss"
+                      : "neutral"
+                }
+              >
+                {provider.health.state === "open"
+                  ? `breaker open (${Math.ceil(provider.health.cooldownRemainingMs / 1000)}s)`
+                  : provider.health.state === "half_open"
+                    ? "half-open"
+                    : "breaker closed"}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-ink-3">
+            <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
+            <span className="min-w-0 truncate">{status.label}</span>
+          </p>
+        </div>
       </div>
 
-      <dl className="mt-3 space-y-2 text-[12px]">
-        <div className="flex gap-3">
-          <dt className="w-20 shrink-0 text-ink-3">endpoint</dt>
-          <dd className="min-w-0 break-all font-mono text-ink-2">{provider.endpoint || "—"}</dd>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
+        <div className="min-w-0">
+          <div className="text-[11px] leading-4 text-ink-3">Endpoint</div>
+          <p
+            className="mt-1 font-mono text-[11px] leading-4 break-all text-ink-2"
+            title={provider.endpoint || undefined}
+          >
+            {provider.endpoint || "—"}
+          </p>
         </div>
-        <div className="flex gap-3">
-          <dt className="w-20 shrink-0 text-ink-3">models</dt>
-          <dd className="min-w-0">
-            <ModelChips models={provider.models ?? []} />
-          </dd>
-        </div>
-        <div className="flex gap-3">
-          <dt className="w-20 shrink-0 text-ink-3">status</dt>
-          <dd className="min-w-0 text-ink-2">{statusNote}</dd>
-        </div>
-        {state === "live" && (connection != null || onConnect != null) ? (
-          <div className="flex gap-3">
-            <dt className="w-20 shrink-0 text-ink-3">your key</dt>
-            <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
-              {connection ? (
-                <>
-                  <span className="break-all font-mono text-ink-2">{connection.endpoint}</span>
-                  <Badge tone="hit">connected</Badge>
-                </>
-              ) : (
-                <>
-                  <span className="text-ink-2">not connected</span>
-                  {onConnect ? (
-                    <button
-                      type="button"
-                      onClick={() => onConnect(provider.id)}
-                      className="rounded-pill border border-line px-2 py-0.5 text-[11px] text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
-                    >
-                      Connect
-                    </button>
-                  ) : null}
-                </>
-              )}
-            </dd>
+        <div className="min-w-0">
+          <div className="text-[11px] leading-4 text-ink-3">
+            Models <span className="tabular-nums">({models.length})</span>
           </div>
-        ) : null}
-        {provider.active ? (
-          <div className="flex gap-3">
-            <dt className="w-20 shrink-0 text-ink-3">default</dt>
-            <dd className="min-w-0 text-ink-2">active default provider</dd>
+          <div className="mt-1">
+            <ModelChips models={models} />
           </div>
-        ) : null}
-      </dl>
+        </div>
+      </div>
+
+      {live ? (
+        connection ? (
+          <CardFooter className="mt-auto flex-wrap gap-x-2 gap-y-1">
+            <span className="flex shrink-0 items-center gap-1 text-[11px] text-ink-3">
+              <IconShield size={12} className="shrink-0" />
+              your key
+            </span>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
+              <span className="min-w-0 max-w-full break-all font-mono text-[11px] leading-4 text-ink-2">
+                {connection.endpoint}
+              </span>
+              <Badge tone="hit">connected</Badge>
+            </span>
+          </CardFooter>
+        ) : onConnect != null ? (
+          <CardFooter className="mt-auto">
+            <span className="min-w-0 truncate text-[11px] text-ink-3">
+              your key · not connected
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => onConnect(provider.id)}>
+              Connect
+            </Button>
+          </CardFooter>
+        ) : (
+          <CardFooter className="mt-auto">
+            <span className="min-w-0 truncate text-[11px] text-ink-3">
+              {provider.configured ? "server key" : "no upstream key"}
+            </span>
+          </CardFooter>
+        )
+      ) : null}
     </Card>
   );
 }

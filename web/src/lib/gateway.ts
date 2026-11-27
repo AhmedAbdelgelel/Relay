@@ -74,7 +74,14 @@ interface GatewayErrorBody {
 
 function errorFrom(status: number, json: unknown, evidence: Evidence | null): GatewayError {
   const body = (json ?? null) as GatewayErrorBody | null;
-  const message = body?.error?.message ?? `Gateway request failed with status ${status}`;
+  // A body-less 500 is usually the dev proxy dying before the gateway replies
+  // (e.g. a model call longer than the proxy timeout), not a gateway error
+  // envelope. Say so instead of the generic status fallback.
+  const fallback =
+    status === 500
+      ? "Gateway request failed with status 500 (no JSON response). The gateway or the dev proxy closed the connection before replying; long model calls can hit a proxy timeout. Check the gateway log for this request id."
+      : `Gateway request failed with status ${status}`;
+  const message = body?.error?.message ?? fallback;
   return new GatewayError(message, status, {
     code: body?.error?.code ?? null,
     retryAfter: typeof body?.error?.retry_after === "number" ? body.error.retry_after : null,
@@ -172,17 +179,23 @@ export function evidenceFrom(headers: Headers): Evidence {
     keyId: headers.get("x-key-id"),
     provider: headers.get("x-provider"),
     cache: cacheVerdict(headers.get("x-cache")),
+    cacheLayer: headers.get("x-cache-layer"),
+    cacheGuard: headers.get("x-cache-guard"),
     cacheHash: headers.get("x-cache-hash"),
     latencyMs: num("x-latency-ms"),
     coalesced: bool("x-coalesced"),
     semanticSimilarity: num("x-semantic-similarity"),
     fallback: bool("x-fallback"),
+    fallbackFrom: headers.get("x-fallback-from"),
+    fallbackModel: headers.get("x-fallback-model"),
   };
 }
 
 export interface ChatInit {
   signal?: AbortSignal;
   requestId?: string;
+  cacheControl?: "no-cache" | "no-store";
+  fallbackProviders?: string[];
 }
 
 export interface ChatResult {
@@ -198,6 +211,8 @@ export interface ChatStreamOptions extends ChatInit {
 
 export interface StreamResult {
   text: string;
+  /** Accumulated provider reasoning ("" when the provider did not reason). */
+  reasoning: string;
   usage: Usage | null;
   chunks: number;
   evidence: Evidence;
@@ -355,6 +370,10 @@ export class GatewayClient {
       headers: this.headers({
         "Content-Type": "application/json",
         "x-request-id": init.requestId ?? newRequestId(),
+        ...(init.cacheControl ? { "x-cache-control": init.cacheControl } : {}),
+        ...(init.fallbackProviders?.length
+          ? { "x-fallback-providers": init.fallbackProviders.join(",") }
+          : {}),
         ...(this.apiKey ? {} : TRYOUT_HEADER),
       }),
       body: JSON.stringify(body),
@@ -374,6 +393,10 @@ export class GatewayClient {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
         "x-request-id": options.requestId ?? newRequestId(),
+        ...(options.cacheControl ? { "x-cache-control": options.cacheControl } : {}),
+        ...(options.fallbackProviders?.length
+          ? { "x-fallback-providers": options.fallbackProviders.join(",") }
+          : {}),
         ...(this.apiKey ? {} : TRYOUT_HEADER),
       }),
       body: JSON.stringify({ ...body, stream: true }),
@@ -384,9 +407,10 @@ export class GatewayClient {
       const json = await res.json().catch(() => null);
       throw errorFrom(res.status, json, evidence);
     }
-    const { text, usage, chunks } = await readSSE(res, options);
+    const { text, reasoning, usage, chunks } = await readSSE(res, options);
     return {
       text,
+      reasoning,
       usage,
       chunks,
       evidence,
@@ -404,12 +428,13 @@ export class GatewayClient {
 async function readSSE(
   response: Response,
   options: ChatStreamOptions,
-): Promise<{ text: string; usage: Usage | null; chunks: number }> {
-  if (!response.body) return { text: "", usage: null, chunks: 0 };
+): Promise<{ text: string; reasoning: string; usage: Usage | null; chunks: number }> {
+  if (!response.body) return { text: "", reasoning: "", usage: null, chunks: 0 };
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
+  let reasoning = "";
   let usage: Usage | null = null;
   let chunks = 0;
 
@@ -433,23 +458,31 @@ async function readSSE(
       const trimmed = line.trim();
       if (!trimmed.startsWith("data:")) continue;
       const data = trimmed.slice(5).trim();
-      if (data === "[DONE]") return { text, usage, chunks };
+      if (data === "[DONE]") return { text, reasoning, usage, chunks };
       try {
         const frame = JSON.parse(data) as ChatCompletion;
         if (frame.usage) {
           usage = frame.usage;
           options.onUsage?.(frame.usage);
         }
-        const delta = frame.choices?.[0]?.delta?.content ?? "";
+        const choice = frame.choices?.[0];
+        // Reasoning frames arrive before (or interleaved with) content frames;
+        // they are surfaced separately so the UI can show the process live.
+        const reasoningDelta = choice?.delta?.reasoning_content ?? "";
+        if (reasoningDelta) {
+          reasoning += reasoningDelta;
+          options.onChunk?.({ delta: "", reasoningDelta, reasoning, text, chunks });
+        }
+        const delta = choice?.delta?.content ?? "";
         if (delta) {
           chunks += 1;
           text += delta;
-          options.onChunk?.({ delta, text, chunks });
+          options.onChunk?.({ delta, reasoningDelta: "", reasoning, text, chunks });
         }
       } catch {
         continue;
       }
     }
   }
-  return { text, usage, chunks };
+  return { text, reasoning, usage, chunks };
 }

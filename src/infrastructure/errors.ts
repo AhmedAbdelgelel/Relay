@@ -1,10 +1,31 @@
 
 import { GatewayError } from "../domain/types.js";
 
-export function providerHttpError(provider: string, status: number, bodyText: string): GatewayError {
+function parseRetryAfterHeaderMs(header?: string | null): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (!trimmed) return undefined;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.round(seconds * 1000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - Date.now());
+  }
+  return undefined;
+}
+
+export function providerHttpError(
+  provider: string,
+  status: number,
+  bodyText: string,
+  retryAfterHeader?: string | null,
+): GatewayError {
   const snippet = bodyText.slice(0, 300);
+  const retryAfterMs = parseRetryAfterHeaderMs(retryAfterHeader);
   if (status === 429) {
-    return new GatewayError(429, "provider_rate_limited", `${provider} rate limited. ${snippet}`, true);
+    return new GatewayError(429, "provider_rate_limited", `${provider} rate limited. ${snippet}`, true, retryAfterMs);
   }
   if (status === 401 || status === 403) {
     return new GatewayError(502, "provider_auth_error", `${provider} auth failed (${status}). Check API key.`, false);
@@ -13,7 +34,7 @@ export function providerHttpError(provider: string, status: number, bodyText: st
     return new GatewayError(502, "provider_not_found", `${provider} 404: model or endpoint missing. ${snippet}`, false);
   }
   if (status >= 500) {
-    return new GatewayError(502, "provider_error", `${provider} upstream ${status}. ${snippet}`, true);
+    return new GatewayError(502, "provider_error", `${provider} upstream ${status}. ${snippet}`, true, retryAfterMs);
   }
   return new GatewayError(502, "provider_error", `${provider} upstream ${status}. ${snippet}`, false);
 }
@@ -42,6 +63,7 @@ export function redactSecrets(text: string, secrets: readonly string[] = []): st
   }
   const patterns = [
     /sk-[A-Za-z0-9_-]{12,}/g,
+    /gsk_[A-Za-z0-9_-]{12,}/g,
     /AIza[0-9A-Za-z_-]{20,}/g,
     /lg_[A-Za-z0-9_-]{10,}/g,
     /Bearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,

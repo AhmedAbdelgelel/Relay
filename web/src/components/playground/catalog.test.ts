@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, freeModelFailureHint, isFreeModel, PROVIDERS } from "@/components/playground/catalog";
+import { DEFAULTS, freeModelFailureHint, isFreeModel, providerForModel, PROVIDERS } from "@/components/playground/catalog";
 
 describe("playground free-model catalog", () => {
   it("only bundles verified working $0 ids and drops the retired nvidia ids", () => {
@@ -9,6 +9,16 @@ describe("playground free-model catalog", () => {
     expect(models[0]).toBe("cohere/north-mini-code:free");
     expect(models).toContain("xingchen-agi/xing4.0-29b-a4b:free");
     expect(models.some((m) => m.includes("nvidia/"))).toBe(false);
+  });
+
+  it("includes Groq and OpenCode Zen free models and maps them cleanly", () => {
+    expect(PROVIDERS.groq?.models).toContain("openai/gpt-oss-120b");
+    expect(isFreeModel("openai/gpt-oss-120b")).toBe(true);
+    expect(isFreeModel("big-pickle")).toBe(true);
+    expect(isFreeModel("deepseek-v4.1-flash-free")).toBe(true);
+    expect(providerForModel("openai/gpt-oss-120b")).toBe("groq");
+    expect(providerForModel("allam-2-7b")).toBe("groq");
+    expect(providerForModel("big-pickle")).toBe("opencode");
   });
 
   it("defaults to cacheable (non-stream) requests so the simple UI can show the layers", () => {

@@ -9,13 +9,14 @@
  * Honesty invariants kept: the canonical preview is the exact sorted-key JSON
  * the gateway hashes, the browser re-hashes it (effect-only, never render) and
  * compares with x-cache-hash, and estimated token counts stay marked with ≈.
+ * Raw JSON sits behind its own disclosure so the card opens readable.
  */
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { CacheVerdict, Evidence, MessageMeta } from "@/lib/types";
 import { Badge, verdictTone } from "@/components/ui";
-import { IconChevronDown } from "@/components/ui/icons";
+import { IconChevronDown, IconCopy } from "@/components/ui/icons";
 import { exactCacheKey, sha256Hex } from "@/lib/canonical";
 import { formatLatency, timeShort } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -74,14 +75,14 @@ export function MetricsLine({
       aria-controls={cardId}
       title="Request metrics — click for the full breakdown"
       className={cn(
-        "mt-1 flex max-w-full items-center gap-1 text-left text-[11px] tabular-nums",
+        "mt-1 flex max-w-full items-start gap-1 text-left text-[11px] leading-4 tabular-nums transition-colors duration-150 hover:opacity-80",
         lineTone(meta.verdict),
       )}
     >
-      <span className="truncate">{metricsLineText(meta)}</span>
+      <span className="min-w-0 break-words sm:truncate">{metricsLineText(meta)}</span>
       <IconChevronDown
         size={12}
-        className={cn("shrink-0 transition-transform duration-150", open && "rotate-180")}
+        className={cn("mt-0.5 shrink-0 transition-transform duration-150", open && "rotate-180")}
       />
     </button>
   );
@@ -91,7 +92,7 @@ export function MetricsLine({
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 border-b border-line py-2 last:border-0">
+    <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 border-b border-line-subtle py-2 last:border-0">
       <span className="text-[11px] leading-5 text-ink-3">{label}</span>
       <div className="min-w-0 text-[12px] leading-5 text-ink">{children}</div>
     </div>
@@ -126,8 +127,9 @@ function CopyChip({ text, label }: { text: string; label: string }) {
       type="button"
       onClick={onCopy}
       aria-label={label}
-      className="ml-2 shrink-0 rounded-[6px] border border-line px-1.5 py-0.5 text-[10px] text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
+      className="ml-2 inline-flex h-5 shrink-0 items-center gap-1 rounded-[5px] border border-line px-1.5 text-[10px] text-ink-3 transition-colors duration-150 hover:bg-wash hover:text-ink"
     >
+      <IconCopy size={9} />
       {state === "copied" ? "copied" : state === "failed" ? "failed" : "copy"}
     </button>
   );
@@ -211,7 +213,11 @@ export function MetricsCard({
   }
 
   return (
-    <div id={id} hidden={!open} className="mt-2 rounded-control border border-line bg-canvas p-3">
+    <div
+      id={id}
+      hidden={!open}
+      className="mt-2 rounded-card border border-line-subtle bg-canvas p-3"
+    >
       <Row label="Cache">
         {meta.verdict ? (
           <>
@@ -238,9 +244,14 @@ export function MetricsCard({
         {meta.canonical ? (
           <>
             <VerifyChip canonical={meta.canonical} hash={hash} />
-            <pre className="mt-1 max-h-40 overflow-auto rounded-control bg-sunken p-2 font-mono text-[11px] leading-4 break-words whitespace-pre-wrap text-ink-2">
-              {meta.canonical}
-            </pre>
+            <details className="mt-1 rounded-control border border-line-subtle bg-surface">
+              <summary className="cursor-pointer list-none px-2 py-1 text-[11px] text-ink-3 select-none [&::-webkit-details-marker]:hidden">
+                Raw canonical JSON
+              </summary>
+              <pre className="max-h-40 overflow-auto border-t border-line-subtle p-2 font-mono text-[11px] leading-4 break-words whitespace-pre-wrap text-ink-2">
+                {meta.canonical}
+              </pre>
+            </details>
           </>
         ) : (
           <span className="text-ink-3">—</span>

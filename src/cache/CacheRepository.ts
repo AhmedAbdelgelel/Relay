@@ -11,5 +11,7 @@ export interface CachedChatResponse {
   content: string;
   model: string;
   usage?: { prompt_tokens: number; completion_tokens: number };
+  /** Reasoning captured with the answer (optional: old entries have none). */
+  reasoning?: string;
   cachedAt: string;
 }

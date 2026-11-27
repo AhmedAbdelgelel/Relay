@@ -5,11 +5,13 @@
  * expandable JSON snippet per step. While a request runs the first step is
  * highlighted (the gateway exposes no per-step telemetry, so nothing beyond
  * that is claimed); once a reply lands every step is marked done.
+ *
+ * Advanced surface: rendered only when Settings → Advanced is on.
  */
 
 import { useState } from "react";
-import { Card, CardTitle } from "@/components/ui";
-import { IconChevronDown } from "@/components/ui/icons";
+import { Badge, Card, CardHeader } from "@/components/ui";
+import { IconActivity, IconChevronDown } from "@/components/ui/icons";
 import { canonicalizePayload } from "@/lib/canonical";
 import { formatLatency } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -106,18 +108,37 @@ export function RequestTrace({
   const { health } = useAppStore();
   const [openStep, setOpenStep] = useState<number | null>(null);
   const timeoutMs = health?.config?.upstreamTimeoutMs ?? null;
+  const done = summary !== null;
+  const cachedHit = summary?.verdict === "HIT" || summary?.verdict === "SEMANTIC_HIT";
 
   return (
     <Card>
-      <CardTitle>Request Trace</CardTitle>
+      <CardHeader
+        icon={<IconActivity size={14} />}
+        title="Request Trace"
+        description={
+          running
+            ? "In flight — the first step is highlighted."
+            : cachedHit
+              ? `Served from cache (${summary.verdict}) — upstream adapter & LLM steps skipped.`
+              : done
+                ? "Complete — every step answered; open one for its JSON."
+                : "The 8 pipeline steps; open one for its payload."
+        }
+        actions={
+          <Badge tone={done ? "ok" : running ? "info" : "neutral"} dot>
+            {done ? (cachedHit ? "cache hit" : "done") : running ? "running" : `${TRACE_STEPS.length} steps`}
+          </Badge>
+        }
+      />
       <ol className="flex flex-col">
         {TRACE_STEPS.map((step, index) => {
-          const done = summary !== null;
+          const skipped = cachedHit && (index === 4 || index === 5);
           const active = !done && running && index === 0;
           const open = openStep === index;
           const bodyId = `trace-step-${index}`;
           return (
-            <li key={`${step}-${index}`} className="border-b border-line last:border-0">
+            <li key={`${step}-${index}`} className="border-b border-line-subtle last:border-0">
               <button
                 type="button"
                 onClick={() => setOpenStep(open ? null : index)}
@@ -128,24 +149,35 @@ export function RequestTrace({
                 <span
                   className={cn(
                     "grid size-5 shrink-0 place-items-center rounded-[6px] text-[10px] font-medium tabular-nums",
-                    done
-                      ? "bg-ok-soft text-ok"
-                      : active
-                        ? "bg-accent-soft text-accent-ink"
-                        : "bg-neutral-soft text-ink-3",
+                    skipped
+                      ? "bg-neutral-soft text-ink-3"
+                      : done
+                        ? "bg-ok-soft text-ok"
+                        : active
+                          ? "bg-accent-soft text-accent-ink"
+                          : "bg-neutral-soft text-ink-3",
                   )}
                 >
-                  {index + 1}
+                  {skipped ? "–" : index + 1}
                 </span>
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate text-[12px]",
-                    done ? "text-ink-2" : active ? "font-medium text-ink" : "text-ink-3",
+                    skipped
+                      ? "line-through text-ink-3"
+                      : done
+                        ? "text-ink-2"
+                        : active
+                          ? "font-medium text-ink"
+                          : "text-ink-3",
                   )}
                 >
                   {step}
                 </span>
-                {done && index === 5 ? (
+                {skipped ? (
+                  <span className="shrink-0 font-mono text-[10.5px] text-ink-3">skipped</span>
+                ) : null}
+                {done && index === 5 && !skipped ? (
                   <span className="shrink-0 text-[11px] text-ink-3 tabular-nums">
                     {formatLatency(summary.latencyMs)}
                   </span>

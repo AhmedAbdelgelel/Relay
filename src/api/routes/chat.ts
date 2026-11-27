@@ -17,11 +17,11 @@ import type { GatewayConfig } from "../../infrastructure/config.js";
 import { redactSecrets, toGatewayError } from "../../infrastructure/errors.js";
 import { log } from "../../infrastructure/logger.js";
 import { metrics } from "../../observability/metrics.js";
-import { isReusableSemantic, systemFingerprint, POLICY_VERSION } from "../../policy/reuse.js";
+import { historyFingerprint, isReusableSemantic, systemFingerprint, POLICY_VERSION } from "../../policy/reuse.js";
 import type { ProviderAdapter } from "../../providers/ProviderAdapter.js";
 import { missingCapabilities } from "../../providers/capabilities.js";
 import { providerForModel, providerRequiresKey, providerWithKey, routeProviderName } from "../../providers/factory.js";
-import { buildChain, executeChain, TargetBreaker, backoffDelayMs, sleepAbortable, DEFAULT_FALLBACK_POLICY } from "../../routing/fallback.js";
+import { buildChain, executeChain, shouldTripBreaker, TargetBreaker, backoffDelayMs, sleepAbortable, DEFAULT_FALLBACK_POLICY, type FallbackTarget } from "../../routing/fallback.js";
 
 const StopSchema = z.union(
   [
@@ -39,10 +39,11 @@ const StopSchema = z.union(
 // stream, top_p, stop.
 const BodySchema = z
   .object({
-    model: z.string().min(1, "model is required"),
+    model: z.string().min(1, "model is required").max(256, "model must be at most 256 characters"),
     messages: z
       .array(z.object({ role: z.enum(["system", "user", "assistant"]), content: z.string().min(1) }))
-      .min(1, "messages must contain at least one message"),
+      .min(1, "messages must contain at least one message")
+      .max(256, "messages may contain at most 256 messages"),
     temperature: z.number().min(0).max(2).default(1.0),
     max_tokens: z.number().int().positive().optional(),
     stream: z.boolean().default(false),
@@ -71,6 +72,7 @@ export interface ChatRouteDeps {
   semanticStore?: SemanticCacheStore;
   embedder?: EmbeddingProvider;
   providers?: Map<string, ProviderAdapter>;
+  breaker?: TargetBreaker;
 }
 
 export function parseRetryAfter(message: string): string | undefined {
@@ -84,9 +86,35 @@ export function parseRetryAfter(message: string): string | undefined {
   return undefined;
 }
 
+function parseCacheControlHeader(raw: string | string[] | undefined): { skipRead: boolean; skipWrite: boolean } {
+  const val = (Array.isArray(raw) ? raw[0] : raw ?? "").toLowerCase();
+  if (!val) return { skipRead: false, skipWrite: false };
+  const tokens = val.split(",").map((s) => s.trim());
+  const skipWrite = tokens.includes("no-store");
+  const skipRead = skipWrite || tokens.includes("no-cache");
+  return { skipRead, skipWrite };
+}
+
+function parseCacheTtlHeader(raw: string | string[] | undefined): number | undefined {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return undefined;
+  const n = Number(val.trim());
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.min(86400, Math.max(1, Math.floor(n)));
+}
+
+function parseFallbackProvidersHeader(raw: string | string[] | undefined): string[] {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (!val) return [];
+  return val
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s !== "");
+}
+
 export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapter, cfg: GatewayConfig, cache: CacheRepository | undefined, deps: ChatRouteDeps): void {
   const flight = new SingleFlight<ChatResponse>();
-  const breaker = new TargetBreaker();
+  const breaker = deps.breaker ?? new TargetBreaker();
   const laneGuard = createLaneGuard(app, deps.auth.apiKeys);
 
   // Fastify-level failures (malformed JSON, unsupported media type, ...) must
@@ -177,6 +205,7 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
       cfg.anthropicApiKey,
       cfg.openRouterKey,
       cfg.openCodeApiKey ?? "",
+      cfg.groqApiKey ?? "",
       tenantKey ?? "",
       auth.lane === "anonymous" ? auth.providerKey : "",
     ].filter((s) => typeof s === "string" && s.length >= 8);
@@ -229,27 +258,51 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
     });
     let hijacked = false;
 
+    const cacheControl = parseCacheControlHeader(request.headers["x-cache-control"]);
+    const ttlOverride = parseCacheTtlHeader(request.headers["x-cache-ttl"]);
+    const effectiveCacheTtl = ttlOverride ?? cfg.cacheTtlSec;
+    const effectiveSemanticTtl = ttlOverride ?? cfg.semanticTtlSec;
+    const explicitFallbacks = parseFallbackProvidersHeader(request.headers["x-fallback-providers"]);
+    const configuredFallbacks = explicitFallbacks.length > 0 ? explicitFallbacks : (cfg.fallbackProviders ?? []);
+
     try {
-      // Provider-specific model ids must not fail over to an unrelated
-      // provider: a `:free`/`gemini-*`/`gpt-*` id sent to another adapter is a
-      // guaranteed 404 that masks the real error and multiplies throttling
-      // (live-reproduced: OpenRouter 429 surfaced as "gemini 404"). Unknown
-      // model ids still use the documented ordered fallback chain.
-      const chain = registered && routedName === null ? buildChain(serving, deps.providers) : buildChain(serving);
+      // Provider-specific model ids must not fail over implicitly to an
+      // unrelated vendor. However, when explicit fallback providers are
+      // configured (FALLBACK_PROVIDERS or x-fallback-providers), we append
+      // those healthy targets with automatic model remapping to each target's
+      // valid default model so an upstream outage never stalls a session.
+      const chain: FallbackTarget[] =
+        registered && routedName === null ? buildChain(serving, deps.providers) : buildChain(serving);
+      if (registered && deps.providers && configuredFallbacks.length > 0) {
+        for (const fbName of configuredFallbacks) {
+          if (fbName === serving.name || chain.some((t) => t.name === fbName)) continue;
+          const fbAdapter = deps.providers.get(fbName);
+          if (!fbAdapter) continue;
+          chain.push({
+            name: fbName,
+            adapter: fbAdapter,
+            fallbackModel: fbAdapter.defaultModel,
+          });
+        }
+      }
       const primary = chain[0]!.adapter;
 
       if (!req.stream) {
         metrics.inc("requests_total");
         if (registered) metrics.observeTenantRequest(tenant);
-        const useCache = registered && cfg.cacheEnabled && cache !== undefined;
-        if (useCache) {
+        const useCache = registered && cfg.cacheEnabled && cache !== undefined && !cacheControl.skipWrite;
+        const canReadCache = registered && cfg.cacheEnabled && cache !== undefined && !cacheControl.skipRead;
+        if (registered && cacheControl.skipRead) {
+          metrics.inc("exact_cache_bypasses");
+        }
+        if (canReadCache) {
           for (const lt of chain) {
             if (!breaker.canUse(lt.name)) continue;
             const lookupKey = lt.adapter === primary ? cacheKey : buildExactCacheKey(lt.adapter.name, req, tenant).key;
-            const t0 = Date.now();
+            const t0 = performance.now();
             try {
               const raw = await cache!.get(lookupKey);
-              metrics.observeCacheLookup(Date.now() - t0);
+              metrics.observeCacheLookup(performance.now() - t0);
               if (raw === null) continue;
               try {
                 const cached = JSON.parse(raw) as CachedChatResponse;
@@ -266,13 +319,27 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
                 reply.header("x-provider", servingName);
                 reply.header("x-latency-ms", String(latency));
                 reply.header("x-cache", "HIT");
-                if (lt.adapter !== primary) reply.header("x-fallback", "true");
+                reply.header("x-cache-layer", "l1-exact");
+                if (lt.adapter !== primary) {
+                  reply.header("x-fallback", "true");
+                  reply.header("x-fallback-from", primary.name);
+                  if (cached.model !== req.model) reply.header("x-fallback-model", cached.model);
+                }
                 reply.header("x-coalesced", "false");
                 log({ request_id: requestId, provider: servingName, status: 200, latency_ms: latency, stream: false, cache: "hit" });
                 return reply.send({
                   id: `cached-${Date.now()}`,
                   model: cached.model,
-                  choices: [{ message: { role: "assistant", content: cached.content }, finish_reason: "stop" }],
+                  choices: [
+                    {
+                      message: {
+                        role: "assistant",
+                        content: cached.content,
+                        ...(cached.reasoning ? { reasoning_content: cached.reasoning } : {}),
+                      },
+                      finish_reason: "stop",
+                    },
+                  ],
                   usage: cached.usage,
                 });
               } catch {
@@ -281,7 +348,7 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
                 continue;
               }
             } catch (err) {
-              metrics.observeCacheLookup(Date.now() - t0);
+              metrics.observeCacheLookup(performance.now() - t0);
               metrics.inc("cache_lookup_failed");
               log({ request_id: requestId, provider: lt.adapter.name, cache: "lookup-failed-miss", error: (err as Error)?.message ?? String(err) });
               break;
@@ -297,23 +364,37 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
         // no store writes). Exact caching still covers them — its canonical
         // identity includes top_p/stop. See src/policy/reuse.ts (same guard).
         const semanticEligible = req.top_p === undefined && req.stop === undefined;
-        const useSemantic =
-          registered && cfg.semanticEnabled && deps.semanticStore !== undefined && deps.embedder !== undefined && semanticEligible;
+        const useSemanticWrite =
+          registered && cfg.semanticEnabled && deps.semanticStore !== undefined && deps.embedder !== undefined && semanticEligible && !cacheControl.skipWrite;
+        const canReadSemantic = useSemanticWrite && !cacheControl.skipRead;
 
         let queryEmbedding: number[] | undefined;
         let queryText = "";
-        if (useSemantic) {
+        let semanticGuardReason: string | null = null;
+        if (canReadSemantic) {
           try {
             queryText = promptTextForEmbedding(req);
             queryEmbedding = await deps.embedder!.embed(queryText, ctrl.signal);
+            // Over-fetch candidates slightly so lexical/temperature/history guards
+            // failing on the first few vector neighbors do not shadow a valid match.
+            const candidateLimit = Math.min(20, Math.max(cfg.semanticTopK, cfg.semanticTopK * 4));
             const candidates = await deps.semanticStore!.findSimilar(
               queryEmbedding,
               { tenant, provider: serving.name, model: req.model },
-              { threshold: cfg.semanticThreshold, topK: cfg.semanticTopK },
+              { threshold: cfg.semanticThreshold, topK: candidateLimit },
             );
             for (const hit of candidates) {
-              const decision = isReusableSemantic(req, hit, { provider: serving.name, threshold: cfg.semanticThreshold, tenant });
-              if (!decision.reusable) continue;
+              const decision = isReusableSemantic(req, hit, {
+                provider: serving.name,
+                threshold: cfg.semanticThreshold,
+                tenant,
+                lexicalGuard: cfg.semanticLexicalGuard !== false,
+              });
+              if (!decision.reusable) {
+                if (semanticGuardReason === null) semanticGuardReason = decision.reason;
+                metrics.observeSemanticGuardReject(decision.reason);
+                continue;
+              }
               const latency = Date.now() - start;
               metrics.inc("semantic_hits");
               metrics.observeTenantSemanticHit(tenant);
@@ -323,17 +404,29 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
                 metrics.observeTokens(hit.usage.prompt_tokens, hit.usage.completion_tokens);
                 metrics.observeSaved(hit.usage.prompt_tokens, hit.usage.completion_tokens, cfg.savedUsdPer1kTokens);
               }
-              await deps.semanticStore!.recordHit(hit.id).catch(() => undefined);
+              // Analytics only: never put a vector-store write on the reply path.
+              // A failed hit-count write must not turn a safe semantic HIT into a miss.
+              void deps.semanticStore!.recordHit(hit.id).catch(() => undefined);
               reply.header("x-provider", serving.name);
               reply.header("x-latency-ms", String(latency));
               reply.header("x-cache", "SEMANTIC_HIT");
+              reply.header("x-cache-layer", "l2-semantic");
               reply.header("x-semantic-similarity", hit.similarity.toFixed(4));
               reply.header("x-coalesced", "false");
               log({ request_id: requestId, provider: serving.name, status: 200, latency_ms: latency, stream: false, cache: "semantic-hit", similarity: hit.similarity });
               return reply.send({
                 id: `semcached-${Date.now()}`,
                 model: req.model,
-                choices: [{ message: { role: "assistant", content: hit.content }, finish_reason: "stop" }],
+                choices: [
+                  {
+                    message: {
+                      role: "assistant",
+                      content: hit.content,
+                      ...(hit.reasoning ? { reasoning_content: hit.reasoning } : {}),
+                    },
+                    finish_reason: "stop",
+                  },
+                ],
                 usage: hit.usage,
               });
             }
@@ -350,6 +443,7 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
         const wasCoalesced = flight.has(flightKey);
         let servingName = serving.name;
         let didFallback = false;
+        let fallbackModel: string | undefined;
         const shared = flight.run(flightKey, async () => {
           metrics.inc("provider_requests");
           const pt0 = Date.now();
@@ -362,28 +456,48 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
               onFallback: () => metrics.inc("fallback_count"),
               onBreakerOpen: () => metrics.inc("breaker_open"),
               onBreakerClose: () => metrics.inc("breaker_open", -1),
-              call: (t, signal) => t.adapter.chat(req, signal ?? upstream.signal),
+              call: (t, signal, isFallback) => {
+                const targetModel =
+                  isFallback && t.adapter.name !== primary.name
+                    ? (t.fallbackModel ?? t.adapter.defaultModel ?? req.model)
+                    : req.model;
+                const callReq = targetModel === req.model ? req : { ...req, model: targetModel };
+                return t.adapter.chat(callReq, signal ?? upstream.signal);
+              },
             });
             const serving = chained.serving.adapter;
             servingName = serving.name;
             didFallback = chained.fallback;
+            if (didFallback) {
+              fallbackModel = chained.result.model || chained.serving.fallbackModel || serving.defaultModel;
+            }
             const raw = chained.result;
             metrics.observeProviderLatency(Date.now() - pt0);
-            const out: ChatResponse = { ...raw, content: normalizeChatContent(raw.content) };
+            // Content is markdown-normalized for stable display/caching; the
+            // reasoning trace is process evidence, so it is preserved verbatim
+            // (trimmed only) and the UI can show how the answer was reached.
+            const out: ChatResponse = {
+              ...raw,
+              content: normalizeChatContent(raw.content),
+              ...(typeof raw.reasoning === "string" && raw.reasoning.trim() !== ""
+                ? { reasoning: raw.reasoning.trim() }
+                : {}),
+            };
             const writeKey = chained.fallback ? buildExactCacheKey(serving.name, req, tenant).key : cacheKey;
             if (useCache && out.content.trim() !== "") {
               const payload: CachedChatResponse = {
                 content: out.content,
                 model: out.model,
+                ...(out.reasoning ? { reasoning: out.reasoning } : {}),
                 usage: out.usage,
                 cachedAt: new Date().toISOString(),
               };
-              await cache!.set(writeKey, JSON.stringify(payload), cfg.cacheTtlSec).catch((err: unknown) => {
+              await cache!.set(writeKey, JSON.stringify(payload), effectiveCacheTtl).catch((err: unknown) => {
                 metrics.inc("cache_write_failed");
                 log({ request_id: requestId, provider: serving.name, cache: "write-failed", error: (err as Error)?.message ?? String(err) });
               });
             }
-            if (useSemantic && typeof out.content === "string" && out.content.trim() !== "") {
+            if (useSemanticWrite && typeof out.content === "string" && out.content.trim() !== "") {
               try {
                 let embedding = queryEmbedding;
                 if (!embedding) {
@@ -400,9 +514,11 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
                   maxTokens: req.max_tokens ?? undefined,
                   embedding,
                   content: out.content,
+                  ...(out.reasoning ? { reasoning: out.reasoning } : {}),
                   usage: out.usage,
-                  ttlSeconds: cfg.semanticTtlSec,
+                  ttlSeconds: effectiveSemanticTtl,
                   systemFingerprint: systemFingerprint(req),
+                  historyFingerprint: historyFingerprint(req),
                   policyVersion: POLICY_VERSION,
                 });
               } catch (err) {
@@ -427,15 +543,30 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
         reply.header("x-provider", servingName);
         reply.header("x-latency-ms", String(latency));
         reply.header("x-cache", registered ? (useCache ? "MISS" : "DISABLED") : "BYPASS");
+        reply.header("x-cache-layer", "none");
+        if (semanticGuardReason) reply.header("x-cache-guard", semanticGuardReason);
         reply.header("x-coalesced", wasCoalesced ? "true" : "false");
-        if (didFallback) reply.header("x-fallback", "true");
+        if (didFallback) {
+          reply.header("x-fallback", "true");
+          reply.header("x-fallback-from", primary.name);
+          if (fallbackModel) reply.header("x-fallback-model", fallbackModel);
+        }
         if (out.usage) metrics.observeTokens(out.usage.prompt_tokens, out.usage.completion_tokens);
         if (registered) metrics.observeTenantLatency(tenant, latency);
         log({ request_id: requestId, provider: servingName, status: 200, latency_ms: latency, stream: false, cache: !registered ? "bypass" : useCache ? "miss" : "disabled", coalesced: wasCoalesced });
         return reply.send({
           id: out.id,
           model: out.model,
-          choices: [{ message: { role: "assistant", content: out.content }, finish_reason: "stop" }],
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                content: out.content,
+                ...(out.reasoning ? { reasoning_content: out.reasoning } : {}),
+              },
+              finish_reason: "stop",
+            },
+          ],
           usage: out.usage,
         });
       }
@@ -458,10 +589,11 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
         // custom (cross-origin) Gateway URL cannot read a streamed reply at all.
         "access-control-allow-origin": "*",
         "access-control-expose-headers":
-          "x-request-id, x-provider, x-cache, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback",
+          "x-request-id, x-provider, x-cache, x-cache-layer, x-cache-guard, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback, x-fallback-from, x-fallback-model",
         "x-request-id": requestId,
         "x-provider": serving.name,
         "x-cache": "BYPASS",
+        "x-cache-layer": "none",
         "x-cache-hash": cacheHash, // D3: the key this stream bypassed
         "x-lane": auth.lane, // T26: reply evidence survives the hijack
       };
@@ -491,27 +623,43 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
       for (const t of chain) {
         if (!breaker.canUse(t.name)) continue;
         attempted = true;
-        if (t.adapter !== primary && !headWritten && !movedOn) {
+        const isFallbackTarget = t.adapter !== primary;
+        const targetModel =
+          isFallbackTarget && t.adapter.name !== primary.name
+            ? (t.fallbackModel ?? t.adapter.defaultModel ?? req.model)
+            : req.model;
+        const streamReq = targetModel === req.model ? req : { ...req, model: targetModel };
+        if (isFallbackTarget && !headWritten && !movedOn) {
           movedOn = true;
           servingName = t.adapter.name;
           baseHeaders["x-provider"] = t.adapter.name;
           baseHeaders["x-fallback"] = "true";
+          baseHeaders["x-fallback-from"] = primary.name;
+          if (targetModel !== req.model) baseHeaders["x-fallback-model"] = targetModel;
           metrics.inc("fallback_count");
         }
         let targetServed = false;
         for (let attempt = 0; ; attempt++) {
           try {
-            for await (const chunk of t.adapter.chatStream(req, ctrl.signal)) {
+            for await (const chunk of t.adapter.chatStream(streamReq, ctrl.signal)) {
               if (ctrl.signal.aborted) break;
               if (!headWritten) {
                 ttftMs = writeHead();
                 headWritten = true;
               }
               if (chunk.usage) usage = chunk.usage;
+              // Reasoning streams raw and ahead of (or interleaved with) the
+              // answer, so the client can show the process as it happens. It is
+              // never markdown-normalized — only the answer content is.
+              if (chunk.reasoningDelta) {
+                safeWrite(
+                  `data: ${JSON.stringify({ id: streamId, model: streamReq.model, choices: [{ delta: { reasoning_content: chunk.reasoningDelta } }] })}\n\n`,
+                );
+              }
               if (chunk.delta) {
                 const clean = normalizer.push(chunk.delta);
                 if (clean) {
-                  safeWrite(`data: ${JSON.stringify({ id: streamId, model: req.model, choices: [{ delta: { content: clean } }] })}\n\n`);
+                  safeWrite(`data: ${JSON.stringify({ id: streamId, model: streamReq.model, choices: [{ delta: { content: clean } }] })}\n\n`);
                 }
               }
             }
@@ -527,11 +675,15 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
             if (ctrl.signal.aborted) throw err;
             const gw = err instanceof GatewayError ? err : toGatewayError(t.adapter.name, err);
             if (!gw.retryable || attempt >= DEFAULT_FALLBACK_POLICY.maxRetries) {
-              if (breaker.recordFailure(t.name)) metrics.inc("breaker_open");
+              if (shouldTripBreaker(gw) && breaker.recordFailure(t.name)) metrics.inc("breaker_open");
               streamError = err;
               break;
             }
-            await sleepAbortable(backoffDelayMs(attempt, DEFAULT_FALLBACK_POLICY.baseDelayMs), ctrl.signal);
+            const retryWait =
+              gw.retryAfterMs !== undefined
+                ? Math.min(5000, Math.max(50, gw.retryAfterMs))
+                : backoffDelayMs(attempt, DEFAULT_FALLBACK_POLICY.baseDelayMs);
+            await sleepAbortable(retryWait, ctrl.signal);
           }
         }
         if (targetServed) break;
@@ -587,10 +739,11 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
               "content-length": String(Buffer.byteLength(body)),
               "access-control-allow-origin": "*",
               "access-control-expose-headers":
-                "x-request-id, x-provider, x-cache, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback",
+                "x-request-id, x-provider, x-cache, x-cache-layer, x-cache-guard, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback, x-fallback-from, x-fallback-model",
               "x-request-id": requestId,
               "x-provider": serving.name,
               "x-cache": "BYPASS",
+              "x-cache-layer": "none",
               "x-cache-hash": cacheHash,
               "x-lane": auth.lane, // T26: pre-first-token failures still carry lane evidence
             };
@@ -608,23 +761,32 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
     }
   });
 
-  app.get("/health", async () => ({
-    ok: true,
-    provider: provider.name,
-    cache: cache?.name ?? "none",
-    semantic: deps.semanticStore?.name ?? "none",
-    embedder: deps.embedder?.name ?? "none",
-    config: {
-      cacheEnabled: cfg.cacheEnabled,
-      cacheTtlSec: cfg.cacheTtlSec,
-      semanticEnabled: cfg.semanticEnabled,
-      semanticThreshold: cfg.semanticThreshold,
-      semanticTopK: cfg.semanticTopK,
-      semanticTtlSec: cfg.semanticTtlSec,
-      upstreamTimeoutMs: cfg.upstreamTimeoutMs,
-      allowPrivateProviderUrls: cfg.allowPrivateProviderUrls === true,
-    },
-  }));
+  app.get("/health", async () => {
+    const storeStats = deps.semanticStore?.stats?.();
+    const providerNames = deps.providers ? deps.providers.keys() : [provider.name];
+    return {
+      ok: true,
+      provider: provider.name,
+      cache: cache?.name ?? "none",
+      semantic: deps.semanticStore?.name ?? "none",
+      embedder: deps.embedder?.name ?? "none",
+      breakers: breaker.snapshot(providerNames),
+      ...(storeStats ? { semanticStoreEntries: storeStats.entries, semanticStoreBuckets: storeStats.buckets } : {}),
+      config: {
+        cacheEnabled: cfg.cacheEnabled,
+        cacheTtlSec: cfg.cacheTtlSec,
+        semanticEnabled: cfg.semanticEnabled,
+        semanticThreshold: cfg.semanticThreshold,
+        semanticTopK: cfg.semanticTopK,
+        semanticTtlSec: cfg.semanticTtlSec,
+        semanticLexicalGuard: cfg.semanticLexicalGuard !== false,
+        embeddingCacheEntries: cfg.embeddingCacheEntries ?? 512,
+        upstreamTimeoutMs: cfg.upstreamTimeoutMs,
+        allowPrivateProviderUrls: cfg.allowPrivateProviderUrls === true,
+        fallbackProviders: cfg.fallbackProviders ?? [],
+      },
+    };
+  });
 }
 
 function awaitShared<T>(shared: Promise<T>, signal: AbortSignal): Promise<T> {

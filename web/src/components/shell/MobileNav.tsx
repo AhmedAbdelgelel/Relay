@@ -37,6 +37,9 @@ interface MobileNav {
 
 const MobileNavContext = createContext<MobileNav | null>(null);
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
 export function MobileNavProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [drawer, setDrawer] = useState<DrawerState>({ path: pathname, open: false });
@@ -59,11 +62,34 @@ export function MobileNavProvider({ children }: { children: ReactNode }) {
     triggerRef.current?.focus();
   }, []);
 
-  // While open: Escape closes and the page behind the drawer cannot scroll.
+  // While open: Escape closes, Tab is trapped inside the drawer, the page
+  // behind cannot scroll, and focus starts on the first control in the drawer.
   useEffect(() => {
     if (!open) return;
+    const drawerEl = document.getElementById("app-sidebar");
+    const first = drawerEl?.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus({ preventScroll: true });
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        return;
+      }
+      if (event.key !== "Tab" || !drawerEl) return;
+      const items = Array.from(drawerEl.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null,
+      );
+      if (items.length === 0) return;
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === firstItem) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && document.activeElement === lastItem) {
+        event.preventDefault();
+        firstItem.focus();
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     const previousOverflow = document.body.style.overflow;

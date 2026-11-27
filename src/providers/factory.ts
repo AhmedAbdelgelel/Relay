@@ -14,6 +14,65 @@ const OPENCODE_HEADERS = {
   "x-opencode-session": "relay-gateway",
 };
 
+/**
+ * OpenCode Go model ids returned by GET /inference/go/openai/v1/models
+ * (2026-11-17). The vendor-prefixed ids in that list (gpt-*, claude-*,
+ * gemini-*) are deliberately omitted: Relay's prefix router sends those to
+ * their own vendor, so advertising them under opencode would promise a route
+ * this gateway does not have. Everything here falls through to the active
+ * provider (opencode) or routes explicitly by the deepseek-* prefix.
+ */
+export const OPENCODE_GO_MODELS: readonly string[] = [
+  "deepseek-v4.1-flash",
+  "deepseek-v4-pro",
+  "glm-5.2",
+  "glm-5.3",
+  "glm-5.3-flash",
+  "grok-4.7",
+  "muse-spark-1.2-contributor",
+  "muse-spark-1.3-contributor",
+  "hy3",
+  "hy4",
+  "hy4-preview",
+  "hy4-flash-free",
+  "kimi-k2.7-code",
+  "kimi-k3",
+  "kimi-k3.1-pro",
+  "mimo-v2.6-flash",
+  "mimo-v2.6-pro",
+  "minimax-m3",
+  "minimax-m3.1-flash",
+  "longcat-2.0",
+  "longcat-2.5-free",
+  "step-5-preview",
+  "beam-free",
+  "qwen3.7-plus",
+  "qwen3.8-flash",
+  "qwen3.8-max",
+  "qwen4-max",
+  "iceman-contributor-free",
+];
+
+export const GROQ_FREE_MODELS: readonly string[] = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "qwen/qwen3.8-27b",
+  "allam-2-7b",
+];
+
+export const OPENCODE_ZEN_FREE_MODELS: readonly string[] = [
+  "big-pickle",
+  "deepseek-v4.1-flash-free",
+  "mimo-v2.6-flash-free",
+  "beam-free",
+  "flint-40b-free",
+  "hy4-flash-free",
+  "iceman-free",
+  "jev-1.13-free",
+  "nemotron-3.5-lightning-free",
+  "nemotron-3.5-super-vl-free",
+];
+
 function openCodeAdapter(cfg: GatewayConfig, apiKey: string, baseURL?: string | null): ProviderAdapter {
   return new OpenAICompatibleProvider({
     name: "opencode",
@@ -21,6 +80,16 @@ function openCodeAdapter(cfg: GatewayConfig, apiKey: string, baseURL?: string | 
     apiKey,
     defaultModel: cfg.openCodeModel || OPENCODE_MODEL,
     extraHeaders: OPENCODE_HEADERS,
+  });
+}
+
+function groqAdapter(cfg: GatewayConfig, apiKey: string, baseURL?: string | null): ProviderAdapter {
+  return new OpenAICompatibleProvider({
+    name: "groq",
+    baseURL: baseURL && baseURL.trim() !== "" ? baseURL.trim() : cfg.groqBaseUrl || "https://api.groq.com/openai/v1",
+    apiKey,
+    defaultModel: cfg.groqModel || "openai/gpt-oss-120b",
+    stripModelPrefix: "groq/",
   });
 }
 
@@ -72,6 +141,8 @@ export function createProviderFromEnv(cfg: GatewayConfig, mockOverrides?: { dela
     }
     case "opencode":
       return openCodeAdapter(cfg, cfg.openCodeApiKey ?? "");
+    case "groq":
+      return groqAdapter(cfg, cfg.groqApiKey ?? "");
   }
 }
 
@@ -131,6 +202,7 @@ export function createProvidersFromEnv(cfg: GatewayConfig): Map<string, Provider
   // OpenCode Go (paid DeepSeek models by default) needs an API key; without
   // one it stays an unconfigured provider option that tenants can connect.
   if (cfg.openCodeApiKey) map.set("opencode", openCodeAdapter(cfg, cfg.openCodeApiKey));
+  if (cfg.groqApiKey) map.set("groq", groqAdapter(cfg, cfg.groqApiKey));
   return map;
 }
 
@@ -147,8 +219,14 @@ export function routeProviderName(model: string): string | null {
   if (m.startsWith("gemini-")) return "gemini";
   if (m.startsWith("llama") || m.startsWith("nomic")) return "ollama";
   if (m.startsWith("openrouter/") || m.endsWith(":free")) return "openrouter";
-  // OpenCode Go model ids (e.g. deepseek-v4.1-flash) route to OpenCode.
-  if (m.startsWith("deepseek-") || m.startsWith("opencode/")) return "opencode";
+  // Groq free-tier and hosted open-weight models.
+  if (m.startsWith("groq/") || m.startsWith("openai/gpt-oss-") || m.startsWith("qwen/qwen3.8-") || m.startsWith("allam-")) {
+    return "groq";
+  }
+  // OpenCode Go / Zen free & hosted model ids route to OpenCode.
+  if (m.startsWith("deepseek-") || m.startsWith("opencode/") || m === "big-pickle" || m.endsWith("-free")) {
+    return "opencode";
+  }
   return null;
 }
 
@@ -162,7 +240,7 @@ export function providerForModel(
 }
 
 /** Providers whose upstream rejects unauthenticated calls. */
-const AUTH_PROVIDERS = new Set(["openai", "anthropic", "gemini", "openrouter", "opencode"]);
+const AUTH_PROVIDERS = new Set(["openai", "anthropic", "gemini", "openrouter", "opencode", "groq"]);
 
 export function providerRequiresKey(name: string): boolean {
   return AUTH_PROVIDERS.has(name);
@@ -183,6 +261,8 @@ export function defaultEndpointFor(name: string, cfg: GatewayConfig): string {
       return cfg.openRouterBaseUrl;
     case "opencode":
       return cfg.openCodeBaseUrl || OPENCODE_BASE_URL;
+    case "groq":
+      return cfg.groqBaseUrl || "https://api.groq.com/openai/v1";
     case "mock":
       return "in-process";
     default:
@@ -212,6 +292,8 @@ export function providerWithKey(
       return new OpenAICompatibleProvider({ name, baseURL: url(cfg.openRouterBaseUrl), apiKey, defaultModel: cfg.openRouterModel });
     case "opencode":
       return openCodeAdapter(cfg, apiKey, baseUrl);
+    case "groq":
+      return groqAdapter(cfg, apiKey, baseUrl);
     default:
       throw new Error(`providerWithKey: unknown provider "${name}"`);
   }

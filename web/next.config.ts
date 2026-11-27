@@ -19,6 +19,13 @@ const GATEWAY_URL = (process.env.GATEWAY_URL ?? "http://localhost:3000").replace
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Chat completions can legitimately exceed Next's 30 s dev-rewrite proxy
+    // default (reasoning models, long prompts). Keep the proxy above the
+    // gateway's UPSTREAM_TIMEOUT_MS (90 s here) so the gateway's typed 504 JSON
+    // reaches the browser instead of the proxy turning a long call into a 500.
+    proxyTimeout: 300000,
+  },
   turbopack: {
     // The repo root has its own package-lock.json (the gateway), so Next's
     // lockfile detection would otherwise pick the root as the workspace root.
@@ -47,6 +54,19 @@ const nextConfig: NextConfig = {
         { source: "/v1/:path*", destination: `${GATEWAY_URL}/v1/:path*` },
       ],
     };
+  },
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
+    ];
   },
 };
 

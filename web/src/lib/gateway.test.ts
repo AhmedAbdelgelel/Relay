@@ -211,11 +211,15 @@ describe("evidenceFrom", () => {
       keyId: "key-9",
       provider: "openai",
       cache: "SEMANTIC_HIT",
+      cacheLayer: null,
+      cacheGuard: null,
       cacheHash: "abc123",
       latencyMs: 42,
       coalesced: true,
       semanticSimilarity: 0.9375,
       fallback: false,
+      fallbackFrom: null,
+      fallbackModel: null,
     });
   });
 
@@ -227,10 +231,14 @@ describe("evidenceFrom", () => {
       provider: null,
       cache: null,
       cacheHash: null,
+      cacheLayer: null,
+      cacheGuard: null,
       latencyMs: null,
       coalesced: null,
       semanticSimilarity: null,
       fallback: null,
+      fallbackFrom: null,
+      fallbackModel: null,
     });
   });
 

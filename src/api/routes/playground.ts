@@ -26,16 +26,16 @@ async function serve(reply: FastifyReply, root: string, file: string): Promise<v
   }
 }
 
-export function registerPlayground(app: FastifyInstance): void {
+export function registerPlayground(app: FastifyInstance, corsOrigin = "*"): void {
   const corsRoutes = new Set(["/health", "/metrics", "/providers", "/v1/chat/completions"]);
   app.addHook("onRequest", async (req, reply) => {
     if (!corsRoutes.has(req.url.split("?")[0])) return;
-    reply.header("access-control-allow-origin", "*");
-    reply.header("access-control-allow-headers", "content-type, x-request-id, authorization, x-api-key, x-provider-key");
+    reply.header("access-control-allow-origin", corsOrigin || "*");
+    reply.header("access-control-allow-headers", "content-type, x-request-id, authorization, x-api-key, x-provider-key, x-cache-control, x-cache-ttl, x-fallback-providers");
     reply.header("access-control-allow-methods", "GET, POST, OPTIONS");
     reply.header(
       "access-control-expose-headers",
-      "x-request-id, x-provider, x-cache, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback",
+      "x-request-id, x-provider, x-cache, x-cache-layer, x-cache-guard, x-cache-hash, x-latency-ms, x-coalesced, x-semantic-similarity, x-lane, x-key-id, x-fallback, x-fallback-from, x-fallback-model",
     );
     if (req.method === "OPTIONS") {
       reply.status(204).send();

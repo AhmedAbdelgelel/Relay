@@ -6,6 +6,14 @@ import type { ProviderAdapter } from "../providers/ProviderAdapter.js";
 export interface FallbackTarget {
   name: string;
   adapter: ProviderAdapter;
+  /** Model id to use when this target serves as a cross-provider failover. */
+  fallbackModel?: string;
+}
+
+export interface BreakerStatus {
+  state: "closed" | "open" | "half_open";
+  failures: number;
+  cooldownRemainingMs: number;
 }
 
 export interface FallbackPolicy {
@@ -109,6 +117,40 @@ export class TargetBreaker {
     this.failures.set(name, n);
     return false;
   }
+
+  status(name: string): BreakerStatus {
+    const opened = this.openedAt.get(name);
+    if (opened !== undefined) {
+      const elapsed = this.now() - opened;
+      if (elapsed >= this.policy.breakerCooldownMs) {
+        return { state: "half_open", failures: 0, cooldownRemainingMs: 0 };
+      }
+      return {
+        state: "open",
+        failures: this.policy.breakerFailures,
+        cooldownRemainingMs: Math.max(0, this.policy.breakerCooldownMs - elapsed),
+      };
+    }
+    if (this.halfOpen.has(name)) {
+      return { state: "half_open", failures: 0, cooldownRemainingMs: 0 };
+    }
+    return { state: "closed", failures: this.failures.get(name) ?? 0, cooldownRemainingMs: 0 };
+  }
+
+  snapshot(names: Iterable<string> = []): Record<string, BreakerStatus> {
+    const all = new Set<string>(names);
+    for (const k of this.failures.keys()) all.add(k);
+    for (const k of this.openedAt.keys()) all.add(k);
+    for (const k of this.halfOpen.keys()) all.add(k);
+    const out: Record<string, BreakerStatus> = {};
+    for (const name of all) out[name] = this.status(name);
+    return out;
+  }
+}
+
+export function shouldTripBreaker(err: GatewayError): boolean {
+  // Client/model typos (404/400) must not open the circuit breaker for healthy models.
+  return err.code !== "provider_not_found" && err.code !== "unsupported_capability" && err.status !== 400;
 }
 
 export interface ChainResult<T> {
@@ -124,7 +166,7 @@ export interface ChainOpts<T> {
   onFallback?: (from: string, to: string) => void;
   onBreakerOpen?: () => void;
   onBreakerClose?: () => void;
-  call: (target: FallbackTarget, signal?: AbortSignal) => Promise<T>;
+  call: (target: FallbackTarget, signal?: AbortSignal, isFallback?: boolean) => Promise<T>;
 }
 
 export async function executeChain<T>(targets: FallbackTarget[], opts: ChainOpts<T>): Promise<ChainResult<T>> {
@@ -137,25 +179,30 @@ export async function executeChain<T>(targets: FallbackTarget[], opts: ChainOpts
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i]!;
     if (!opts.breaker.canUse(t.name)) continue;
-    if (i > 0 && !movedOn) {
+    const isFallback = i > 0;
+    if (isFallback && !movedOn) {
       movedOn = true;
       opts.onFallback?.(targets[0]!.name, t.name);
     }
     for (let attempt = 0; ; attempt++) {
       if (opts.signal?.aborted) throw abortedError();
       try {
-        const result = await opts.call(t, opts.signal);
+        const result = await opts.call(t, opts.signal, isFallback);
         if (opts.breaker.recordSuccess(t.name)) opts.onBreakerClose?.();
-        return { result, serving: t, fallback: i > 0 };
+        return { result, serving: t, fallback: isFallback };
       } catch (err) {
         const gw = err instanceof GatewayError ? err : toGatewayError(t.name, err);
         if (opts.signal?.aborted) throw abortedError();
         if (!gw.retryable || attempt >= policy.maxRetries) {
-          if (opts.breaker.recordFailure(t.name)) opts.onBreakerOpen?.();
+          if (shouldTripBreaker(gw) && opts.breaker.recordFailure(t.name)) opts.onBreakerOpen?.();
           lastError = gw;
           break;
         }
-        await sleepAbortable(backoffDelayMs(attempt, policy.baseDelayMs), opts.signal);
+        const retryWait =
+          gw.retryAfterMs !== undefined
+            ? Math.min(5000, Math.max(50, gw.retryAfterMs))
+            : backoffDelayMs(attempt, policy.baseDelayMs);
+        await sleepAbortable(retryWait, opts.signal);
       }
     }
   }

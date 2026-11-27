@@ -31,10 +31,11 @@ Prefer HTTP-level tests for endpoint contracts and unit tests for pure logic.
 ## 3. Running
 
 ```bash
-npm test                     # hermetic: 29 files passed / 4 skipped; 374 passed, 11 skipped
+npm test                     # hermetic: 32 files passed / 4 skipped; 399 passed, 11 skipped
 npm run typecheck
 npm run bench                # cache correctness benchmark: 44/44 assertions
 npm run bench:perf           # repeatable perf benchmark (100k requests; --quick)
+npm run bench:live-cache     # opt-in real OpenCode/DeepSeek Flash cache+policy run (spends tokens)
 npm run eval                 # controlled threshold sweep
 npm run eval:real            # real ONNX-embedding evaluation + report
 cd web && npm run typecheck && npm run lint && npm test && npm run build
@@ -42,8 +43,10 @@ cd web && npm run typecheck && npm run lint && npm test && npm run build
 
 Live legs are explicit opt-ins: `npm run test:live` (sets
 `OPENROUTER_LIVE_TEST=1`; needs `OPEN_ROUTER_KEY`), `GEMINI_LIVE_TEST=1`,
-`EMBEDDING_LIVE_TEST=1`, `REDIS_LIVE_TEST=1`. A key in `.env` alone never
-triggers live spend.
+`EMBEDDING_LIVE_TEST=1`, `REDIS_LIVE_TEST=1`, and
+`npm run bench:live-cache` (needs `OPENCODE_API_KEY`; real OpenCode Go /
+DeepSeek Flash spend). A key in `.env` alone never triggers live spend from
+`npm test`.
 
 ## 4. Rules
 
@@ -67,4 +70,3 @@ Required fixes:
 ```
 
 Never report PASS while a required test is failing.
-

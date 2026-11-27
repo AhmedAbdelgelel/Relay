@@ -31,18 +31,23 @@ export function CacheInspectors({ health }: { health: HealthInfo | null }) {
       threshold: threshold === null ? "server configured" : threshold,
       top_k: cfg ? cfg.semanticTopK : "server configured",
       ttl_s: cfg ? cfg.semanticTtlSec : "server configured",
+      lexical_guard: cfg ? cfg.semanticLexicalGuard !== false : "server configured",
       hard_filter: ["tenant", "provider", "model"],
-      policy_rejections: [
+      policy_and_guard_rejections: [
         "provider-mismatch",
         "tenant-mismatch",
         "model-mismatch",
         "temperature-mismatch",
         "max-tokens-mismatch",
         "system-fingerprint-mismatch",
-        "policy-version-mismatch",
+        "history-fingerprint-mismatch",
+        "numeric-mismatch",
+        "temporal-mismatch",
+        "negation-mismatch",
+        "constraint-mismatch",
         "below-threshold",
-        "empty-content",
       ],
+      cache_control: "x-cache-control: no-cache | no-store, x-cache-ttl: <s>",
       reuse_verdict: "SEMANTIC_HIT",
       similarity_header: "x-semantic-similarity",
     },
@@ -52,10 +57,11 @@ export function CacheInspectors({ health }: { health: HealthInfo | null }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <InspectorDisclosure title="Exact cache · sha256 of the canonical request">
+      <InspectorDisclosure title="Exact cache · sha256 of the canonical request" defaultOpen={false}>
         <JsonBlock text={exactJson} />
       </InspectorDisclosure>
       <InspectorDisclosure
+        defaultOpen={false}
         title={
           threshold === null
             ? "Semantic cache · server configured"

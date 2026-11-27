@@ -15,9 +15,13 @@ export interface SemanticEntry {
   maxTokens?: number;
   embedding: number[];
   content: string;
+  /** Reasoning captured with the answer (optional). */
+  reasoning?: string;
   usage?: { prompt_tokens: number; completion_tokens: number };
   ttlSeconds: number;
   systemFingerprint: string;
+  /** SHA-256 of prior non-system turns ("" for single-turn requests). */
+  historyFingerprint?: string | null;
   policyVersion: number;
 }
 
@@ -25,6 +29,7 @@ export interface SemanticHit {
   id: string;
   promptText: string;
   content: string;
+  reasoning?: string;
   usage?: { prompt_tokens: number; completion_tokens: number };
   temperature: number;
   maxTokens?: number;
@@ -32,6 +37,7 @@ export interface SemanticHit {
   provider: string;
   tenant: string;
   systemFingerprint?: string | null;
+  historyFingerprint?: string | null;
   policyVersion?: number | null;
   similarity: number;
 }
@@ -45,6 +51,7 @@ export interface SemanticCacheStore {
   ): Promise<SemanticHit[]>;
   save(entry: SemanticEntry): Promise<void>;
   recordHit(id: string): Promise<void>;
+  stats?(): { entries: number; buckets: number };
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }

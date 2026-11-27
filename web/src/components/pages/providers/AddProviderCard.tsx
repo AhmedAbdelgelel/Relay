@@ -3,28 +3,26 @@
 /**
  * Connect a provider (Providers page). Two modes, one card:
  *
- * - A registered gateway key is adopted (`connection.apiKey`): POST
+ * - A registered gateway key is adopted (connection.apiKey): POST
  *   /v1/connections — attach your own upstream key and optional base URL for
  *   one provider on that gateway key. A provider card's Connect button
- *   remounts this card with `initialProvider` preselected.
+ *   remounts this card with initialProvider preselected.
  * - No gateway key yet: POST /v1/register — store the upstream key, issue a
  *   gateway key (shown exactly once) and adopt it. The register form also
  *   takes an optional upstream URL (stored as the credential's base_url) and
  *   the GATEWAY address (empty = same origin).
  *
- * Free tier: OpenRouter's `:free` models are billed $0 — pick one in the
+ * Free tier: OpenRouter's :free models are billed $0 — pick one in the
  * Playground's model picker.
  */
 
 import { useState, type FormEvent } from "react";
-import { Button, Card, CardTitle } from "@/components/ui";
+import { Button, Card, Field, Input, Select } from "@/components/ui";
+import { IconAlert, IconCheck, IconPlus } from "@/components/ui/icons";
 import { GatewayClient } from "@/lib/gateway";
 import { useAppStore } from "@/lib/store";
 import type { ConnectResult, ProviderStatus, RegisterResult } from "@/lib/types";
 import { PROVIDER_CATALOG } from "./catalog";
-
-const inputClasses =
-  "h-8 w-full rounded-control border border-line bg-canvas px-2 text-[12px] text-ink placeholder:text-placeholder";
 
 interface ProviderOption {
   id: string;
@@ -37,6 +35,90 @@ interface ProviderOption {
 function optionsFrom(live: ProviderStatus[] | null): ProviderOption[] {
   if (live !== null) return live;
   return PROVIDER_CATALOG.map((entry) => ({ ...entry, configured: false }));
+}
+
+function ProviderOptions({ options }: { options: ProviderOption[] }) {
+  return (
+    <>
+      {options.map((option) => (
+        <option key={option.id} value={option.id}>
+          {option.label}
+          {option.configured ? " · server key" : ""}
+        </option>
+      ))}
+    </>
+  );
+}
+
+/** One-line routing/upstream note shared by both forms. */
+function RoutingNote({
+  mode,
+  provider,
+  providerId,
+  freeCount,
+}: {
+  mode: "register" | "connect";
+  provider: ProviderOption | undefined;
+  providerId: string;
+  freeCount: number;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border border-line-subtle bg-canvas px-3 py-2 text-[11px] leading-4 text-ink-3 sm:col-span-2">
+      <span className="min-w-0">
+        {mode === "connect" ? "Routing: " : "Upstream: "}
+        <span className="font-mono break-all">
+          {mode === "connect"
+            ? `${provider?.models[0] ?? "*"} → ${providerId}`
+            : (provider?.endpoint ?? "—")}
+        </span>{" "}
+        <span className="text-placeholder">
+          {mode === "connect"
+            ? "(this gateway key only)"
+            : "(gateway default — override with your own URL)"}
+        </span>
+      </span>
+      {freeCount > 0 ? (
+        <span className="shrink-0 text-ok">
+          $0 tier · {freeCount} free models — pick one in the Playground
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** Sticky action row: the submit of the form stays in reach while scrolling. */
+function ActionRow({
+  busy,
+  idleLabel,
+  busyLabel,
+  hint,
+}: {
+  busy: boolean;
+  idleLabel: string;
+  busyLabel: string;
+  hint: string;
+}) {
+  return (
+    <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-b-card border-t border-line bg-surface px-5 py-3 sm:col-span-2">
+      <Button variant="primary" type="submit" disabled={busy} loading={busy}>
+        {busy ? busyLabel : idleLabel}
+      </Button>
+      <span className="min-w-0 text-[11px] leading-4 text-ink-3">{hint}</span>
+    </div>
+  );
+}
+
+/** Inline form-level error (role="alert", announced). */
+function ErrorLine({ message }: { message: string }) {
+  return (
+    <p
+      role="alert"
+      className="flex items-start gap-1.5 rounded-control border border-err/25 bg-err-soft px-3 py-2 text-[12px] leading-5 text-err sm:col-span-2"
+    >
+      <IconAlert size={13} className="mt-1 shrink-0" />
+      <span className="min-w-0 break-words">{message}</span>
+    </p>
+  );
 }
 
 export function AddProviderCard({
@@ -137,24 +219,46 @@ export function AddProviderCard({
 
   return (
     <Card>
-      <CardTitle
-        actions={
-          <span className="text-[11px] text-ink-3">
-            <span className="font-mono">
-              {hasGatewayKey ? "POST /v1/connections" : "POST /v1/register"}
-            </span>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span
+            aria-hidden="true"
+            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-control border border-line-subtle bg-sunken text-ink-2"
+          >
+            <IconPlus size={14} />
           </span>
-        }
-      >
-        {hasGatewayKey ? "Connect a provider" : "Add a provider"}
-      </CardTitle>
+          <div className="min-w-0">
+            <h2 className="text-[13px] leading-5 font-semibold text-ink">
+              {hasGatewayKey ? "Connect a provider" : "Add a provider"}
+            </h2>
+            <p className="mt-0.5 text-[11px] leading-4 text-ink-3">
+              {hasGatewayKey
+                ? "Attach your own upstream key on this gateway key — caching and usage stay scoped to your tenant."
+                : "Register your upstream key and the gateway issues a key that unlocks caching and account-scoped usage."}
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 rounded-pill border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] leading-4 text-ink-3">
+          {hasGatewayKey ? "POST /v1/connections" : "POST /v1/register"}
+        </span>
+      </div>
 
       {result ? (
         <div className="space-y-3">
-          <p className="text-[13px] text-ink">
-            Registered with <span className="font-mono">{result.provider}</span> — tenant{" "}
-            <span className="font-mono">{result.tenant_id.slice(0, 8)}…</span>
-          </p>
+          <div className="flex items-start gap-2 rounded-control border border-line-subtle bg-ok-soft px-3 py-2">
+            <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-ok-soft text-ok">
+              <IconCheck size={12} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[12px] leading-5 font-medium text-ink">
+                Registered with <span className="font-mono">{result.provider}</span>
+              </p>
+              <p className="text-[11px] leading-4 text-ink-3">
+                Tenant <span className="font-mono">{result.tenant_id.slice(0, 8)}…</span> — the
+                gateway key below is shown exactly once.
+              </p>
+            </div>
+          </div>
           <div className="rounded-control border border-line bg-canvas px-3 py-2">
             <div className="text-[11px] text-ink-3">
               Gateway key — shown exactly once, stored nowhere in this browser until you use it
@@ -165,49 +269,39 @@ export function AddProviderCard({
             <Button variant="primary" onClick={useKey}>
               Use this key
             </Button>
-            <Button onClick={() => setResult(null)}>Register another</Button>
+            <Button variant="secondary" onClick={() => setResult(null)}>
+              Register another
+            </Button>
           </div>
         </div>
       ) : hasGatewayKey ? (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void onConnect(event)}>
-          <div className="min-w-0">
-            <label htmlFor="cp-provider" className="text-[11px] text-ink-3">
-              Provider
-            </label>
-            <select
+          <Field label="Provider" htmlFor="cp-provider">
+            <Select
               id="cp-provider"
               value={effectiveProvider}
               onChange={(event) => setProvider(event.target.value)}
-              className={inputClasses}
             >
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                  {option.configured ? " · server key" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="cp-upstream" className="text-[11px] text-ink-3">
-              Upstream URL (optional)
-            </label>
-            <input
+              <ProviderOptions options={options} />
+            </Select>
+          </Field>
+          <Field
+            label="Upstream URL (optional)"
+            htmlFor="cp-upstream"
+            hint={`Gateway default: ${selected?.endpoint ?? "—"}`}
+          >
+            <Input
               id="cp-upstream"
               type="text"
               value={upstreamUrl}
               onChange={(event) => setUpstreamUrl(event.target.value)}
-              placeholder={`gateway default (${selected?.endpoint ?? "—"})`}
+              placeholder="gateway default"
               autoComplete="off"
               spellCheck={false}
-              className={inputClasses}
             />
-          </div>
-          <div className="min-w-0 sm:col-span-2">
-            <label htmlFor="cp-key" className="text-[11px] text-ink-3">
-              Provider API key
-            </label>
-            <input
+          </Field>
+          <Field label="Provider API key" htmlFor="cp-key" className="sm:col-span-2">
+            <Input
               id="cp-key"
               type="password"
               value={providerKey}
@@ -215,82 +309,57 @@ export function AddProviderCard({
               placeholder="stored encrypted on the gateway for this gateway key's tenant"
               autoComplete="off"
               spellCheck={false}
-              className={inputClasses}
             />
-          </div>
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-3">
-            <span className="min-w-0">
-              Routing:{" "}
-              <span className="font-mono break-all">
-                {selected ? `${selected.models[0] ?? "*"} → ${effectiveProvider}` : "—"}
-              </span>{" "}
-              <span className="text-placeholder">(this gateway key only)</span>
-            </span>
-            {freeCount > 0 ? (
-              <span className="shrink-0 text-ok">
-                $0 tier · {freeCount} free models — pick one in the Playground
-              </span>
-            ) : null}
-          </div>
+          </Field>
+          <RoutingNote
+            mode="connect"
+            provider={selected}
+            providerId={effectiveProvider}
+            freeCount={freeCount}
+          />
           {connected ? (
-            <p role="status" className="col-span-full text-[12px] text-ok">
-              Connected <span className="font-mono">{connected.provider}</span> →{" "}
-              <span className="font-mono break-all">{connected.endpoint}</span> — chats for this
-              provider now use your key.
+            <p
+              role="status"
+              className="flex items-start gap-1.5 rounded-control border border-line-subtle bg-ok-soft px-3 py-2 text-[12px] leading-5 text-ok sm:col-span-2"
+            >
+              <IconCheck size={13} className="mt-1 shrink-0" />
+              <span className="min-w-0 break-words">
+                Connected <span className="font-mono">{connected.provider}</span> →{" "}
+                <span className="font-mono break-all">{connected.endpoint}</span> — chats for this
+                provider now use your key.
+              </span>
             </p>
           ) : null}
-          {error ? (
-            <p role="alert" className="col-span-full text-[12px] text-warn">
-              {error}
-            </p>
-          ) : null}
-          <div className="col-span-full flex items-center gap-2">
-            <Button variant="primary" type="submit" disabled={busy}>
-              {busy ? "Connecting…" : "Connect provider"}
-            </Button>
-            <span className="text-[11px] text-ink-3">
-              Replaces any existing key for this provider · shown nowhere after saving.
-            </span>
-          </div>
+          {error ? <ErrorLine message={error} /> : null}
+          <ActionRow
+            busy={busy}
+            idleLabel="Connect provider"
+            busyLabel="Connecting…"
+            hint="Replaces any existing key for this provider · shown nowhere after saving."
+          />
         </form>
       ) : (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void onSubmit(event)}>
-          <div className="min-w-0">
-            <label htmlFor="ap-provider" className="text-[11px] text-ink-3">
-              Provider
-            </label>
-            <select
+          <Field label="Provider" htmlFor="ap-provider">
+            <Select
               id="ap-provider"
               value={effectiveProvider}
               onChange={(event) => setProvider(event.target.value)}
-              className={inputClasses}
             >
-              {options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                  {option.configured ? " · server key" : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="ap-name" className="text-[11px] text-ink-3">
-              Workspace name
-            </label>
-            <input
+              <ProviderOptions options={options} />
+            </Select>
+          </Field>
+          <Field label="Workspace name" htmlFor="ap-name">
+            <Input
               id="ap-name"
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
-              className={inputClasses}
             />
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="ap-key" className="text-[11px] text-ink-3">
-              Provider API key
-            </label>
-            <input
+          </Field>
+          <Field label="Provider API key" htmlFor="ap-key" className="sm:col-span-2">
+            <Input
               id="ap-key"
               type="password"
               value={providerKey}
@@ -298,29 +367,25 @@ export function AddProviderCard({
               placeholder="stored encrypted on the gateway"
               autoComplete="off"
               spellCheck={false}
-              className={inputClasses}
             />
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="ap-upstream" className="text-[11px] text-ink-3">
-              Upstream URL (optional)
-            </label>
-            <input
+          </Field>
+          <Field
+            label="Upstream URL (optional)"
+            htmlFor="ap-upstream"
+            hint={`Gateway default: ${selected?.endpoint ?? "—"}`}
+          >
+            <Input
               id="ap-upstream"
               type="text"
               value={upstreamUrl}
               onChange={(event) => setUpstreamUrl(event.target.value)}
-              placeholder={`gateway default (${selected?.endpoint ?? "—"})`}
+              placeholder="gateway default"
               autoComplete="off"
               spellCheck={false}
-              className={inputClasses}
             />
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="ap-base" className="text-[11px] text-ink-3">
-              Gateway URL
-            </label>
-            <input
+          </Field>
+          <Field label="Gateway URL" htmlFor="ap-base">
+            <Input
               id="ap-base"
               type="text"
               value={baseUrl}
@@ -328,34 +393,21 @@ export function AddProviderCard({
               placeholder="same origin (leave empty)"
               autoComplete="off"
               spellCheck={false}
-              className={inputClasses}
             />
-          </div>
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-ink-3">
-            <span className="min-w-0">
-              Upstream:{" "}
-              <span className="font-mono break-all">{selected?.endpoint ?? "—"}</span>{" "}
-              <span className="text-placeholder">(gateway default — override with your own URL)</span>
-            </span>
-            {freeCount > 0 ? (
-              <span className="shrink-0 text-ok">
-                $0 tier · {freeCount} free models — pick one in the Playground
-              </span>
-            ) : null}
-          </div>
-          {error ? (
-            <p role="alert" className="col-span-full text-[12px] text-warn">
-              {error}
-            </p>
-          ) : null}
-          <div className="col-span-full flex items-center gap-2">
-            <Button variant="primary" type="submit" disabled={busy}>
-              {busy ? "Registering…" : "Register key"}
-            </Button>
-            <span className="text-[11px] text-ink-3">
-              Issues a gateway key for the registered lane — caching and scoped usage included.
-            </span>
-          </div>
+          </Field>
+          <RoutingNote
+            mode="register"
+            provider={selected}
+            providerId={effectiveProvider}
+            freeCount={freeCount}
+          />
+          {error ? <ErrorLine message={error} /> : null}
+          <ActionRow
+            busy={busy}
+            idleLabel="Register key"
+            busyLabel="Registering…"
+            hint="Issues a gateway key for the registered lane — caching and scoped usage included."
+          />
         </form>
       )}
     </Card>

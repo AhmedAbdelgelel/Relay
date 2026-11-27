@@ -1,6 +1,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SemanticCacheStore, SemanticHit } from "../../src/cache/SemanticCacheStore.js";
+import { CachedEmbedding } from "../../src/embeddings/CachedEmbedding.js";
 import { InMemoryVectorStore } from "../../src/cache/InMemoryVectorStore.js";
 import { metrics } from "../../src/observability/metrics.js";
 import { POLICY_VERSION, systemFingerprint } from "../../src/policy/reuse.js";
@@ -464,6 +465,81 @@ describe("seeded-row policy guards (e2e)", () => {
     expect(res.headers["x-cache"]).toBe("MISS");
     expect(provider.calls).toBe(1);
     expect(metrics.snapshot().semantic_misses).toBe(1);
+    await app.close();
+  });
+});
+
+describe("performance guards on the semantic hit path", () => {
+  class SlowKeywordEmbedder extends KeywordEmbedder {
+    async embed(text: string, signal: AbortSignal): Promise<number[]> {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return super.embed(text, signal);
+    }
+  }
+
+  it("embedding cache: a repeated semantic query is not re-embedded", async () => {
+    const provider = new ScriptedProvider("mock");
+    const inner = new KeywordEmbedder();
+    const embedder = new CachedEmbedding(inner, { maxEntries: 8 });
+    const { app } = makeApp({ auth: lanes.auth, provider, embedder });
+
+    const seed = await chat(app, lane.key, ask("gateway embedding cache seed"));
+    expect(seed.headers["x-cache"]).toBe("MISS");
+    expect(inner.calls).toBe(1);
+
+    const firstVariant = await chat(app, lane.key, ask("gateway embedding cache seed reworded"));
+    expect(firstVariant.headers["x-cache"]).toBe("SEMANTIC_HIT");
+    expect(inner.calls).toBe(2);
+    const firstHits = embedder.hits;
+
+    const secondVariant = await chat(app, lane.key, ask("gateway embedding cache seed reworded"));
+    expect(secondVariant.headers["x-cache"]).toBe("SEMANTIC_HIT");
+    expect(inner.calls).toBe(2); // served from the embedding cache
+    expect(embedder.hits).toBe(firstHits + 1);
+    expect(provider.calls).toBe(1);
+    await app.close();
+  });
+
+  it("embedding cache coalesces concurrent semantic lookups of one query", async () => {
+    const provider = new ScriptedProvider("mock");
+    const inner = new SlowKeywordEmbedder();
+    const embedder = new CachedEmbedding(inner, { maxEntries: 8 });
+    const { app } = makeApp({ auth: lanes.auth, provider, embedder });
+
+    await chat(app, lane.key, ask("gateway coalesced embedding seed"));
+    expect(inner.calls).toBe(1);
+
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => chat(app, lane.key, ask("gateway coalesced embedding seed reworded"))),
+    );
+    expect(results.every((r) => r.headers["x-cache"] === "SEMANTIC_HIT")).toBe(true);
+    expect(inner.calls).toBe(2); // seed + one shared variant embedding
+    expect(embedder.coalesced).toBeGreaterThanOrEqual(8);
+    expect(provider.calls).toBe(1);
+    await app.close();
+  });
+
+  it("a slow semantic hit counter never delays the reply", async () => {
+    const provider = new ScriptedProvider("mock");
+    const inner = new InMemoryVectorStore();
+    const neverSettles = new Promise<void>(() => undefined);
+    const store: SemanticCacheStore = {
+      name: inner.name,
+      findSimilar: (e, f, o) => inner.findSimilar(e, f, o),
+      save: (e) => inner.save(e),
+      recordHit: () => neverSettles,
+      ping: () => inner.ping(),
+      close: () => inner.close(),
+    };
+    const { app } = makeApp({ auth: lanes.auth, provider, embedder: new KeywordEmbedder(), semanticStore: store });
+
+    await chat(app, lane.key, ask("gateway slow record hit seed"));
+    const started = performance.now();
+    const hit = await chat(app, lane.key, ask("gateway slow record hit seed reworded"));
+    const elapsed = performance.now() - started;
+    expect(hit.headers["x-cache"]).toBe("SEMANTIC_HIT");
+    expect(elapsed).toBeLessThan(500);
+    expect(provider.calls).toBe(1);
     await app.close();
   });
 });

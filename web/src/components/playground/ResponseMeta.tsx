@@ -4,11 +4,14 @@
  * Compact strip for the last exchange: browser latency (plus the gateway's
  * own x-latency-ms), token I/O, estimated client-side cost and the cache
  * verdict + request-id chip. Every figure is dropped in when the reply lands.
+ *
+ * Advanced surface: rendered only when Settings → Advanced is on.
  */
 
 import type { ReactNode } from "react";
 import type { CacheVerdict } from "@/lib/types";
-import { Card, verdictTone, Badge } from "@/components/ui";
+import { Badge, Card, verdictTone } from "@/components/ui";
+import { IconActivity } from "@/components/ui/icons";
 import { estimateCost, formatCost, formatLatency } from "@/lib/format";
 
 /** Playground-scoped run summary (not persisted; rebuilt per request). */
@@ -30,23 +33,20 @@ export interface RunSummary {
   at: string;
 }
 
-function Cell({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
+function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] text-ink-3">{label}</div>
-      <div className="mt-0.5 truncate text-[13px] text-ink tabular-nums">{children}</div>
+    <div className="min-w-0 bg-surface p-3.5">
+      <div className="text-[11px] leading-4 font-medium text-ink-3">{label}</div>
+      <div className="mt-0.5 truncate text-[13px] leading-5 font-medium text-ink tabular-nums">
+        {children}
+      </div>
     </div>
   );
 }
 
 export function ResponseMeta({ summary }: { summary: RunSummary | null }) {
-  const hasTokens = summary !== null && summary.promptTokens !== null && summary.completionTokens !== null;
+  const hasTokens =
+    summary !== null && summary.promptTokens !== null && summary.completionTokens !== null;
   const cost =
     summary !== null && hasTokens
       ? formatCost(
@@ -58,8 +58,25 @@ export function ResponseMeta({ summary }: { summary: RunSummary | null }) {
       : "—";
 
   return (
-    <Card padded={false} className="p-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <Card padded={false} className="overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <IconActivity size={14} className="shrink-0 text-ink-3" />
+          <h2 className="shrink-0 text-[13px] leading-5 font-semibold text-ink">Last response</h2>
+          {summary ? (
+            <span
+              className="hidden max-w-[180px] truncate font-mono text-[10.5px] text-ink-3 sm:inline"
+              title={summary.requestId}
+            >
+              {summary.requestId}
+            </span>
+          ) : null}
+        </div>
+        <span className="min-w-0 truncate text-[11px] text-ink-3">
+          {summary ? summary.model : "Send a request to populate this strip"}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-px border-t border-line-subtle bg-line-subtle sm:grid-cols-4">
         <Cell label="Latency">
           {summary
             ? `${formatLatency(summary.latencyMs)}${
@@ -75,12 +92,6 @@ export function ResponseMeta({ summary }: { summary: RunSummary | null }) {
           {summary?.verdict ? (
             <span className="flex items-center gap-2">
               <Badge tone={verdictTone(summary.verdict)}>{summary.verdict}</Badge>
-              <span
-                className="min-w-0 truncate font-mono text-[10px] text-ink-3"
-                title={summary.requestId}
-              >
-                {summary.requestId.slice(0, 8)}
-              </span>
             </span>
           ) : (
             "—"

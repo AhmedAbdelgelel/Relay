@@ -64,11 +64,14 @@ describe("domain types", () => {
     expect(withTokens.max_tokens).toBe(128);
   });
 
-  it("ChatResponse shape: id/model/content + optional usage", () => {
+  it("ChatResponse shape: id/model/content + optional usage + optional reasoning", () => {
     expectTypeOf<ChatResponse["id"]>().toEqualTypeOf<string>();
     expectTypeOf<ChatResponse["model"]>().toEqualTypeOf<string>();
     expectTypeOf<ChatResponse["content"]>().toEqualTypeOf<string>();
     expectTypeOf<ChatResponse["usage"]>().toEqualTypeOf<TokenUsage | undefined>();
+    // Reasoning is process evidence reported by reasoning models; optional so
+    // every non-reasoning adapter keeps the exact shape it had before.
+    expectTypeOf<ChatResponse["reasoning"]>().toEqualTypeOf<string | undefined>();
     // TokenUsage is the single accounting shape shared by chat() and chatStream().
     expectTypeOf<TokenUsage>().toEqualTypeOf<{ prompt_tokens: number; completion_tokens: number }>();
 
@@ -81,6 +84,9 @@ describe("domain types", () => {
     expect(res.usage?.prompt_tokens).toBe(10);
     const noUsage: ChatResponse = { id: "x", model: "m", content: "c" };
     expect(noUsage.usage).toBeUndefined();
+    expect(noUsage.reasoning).toBeUndefined();
+    const withReasoning: ChatResponse = { id: "y", model: "m", content: "c", reasoning: "why" };
+    expect(withReasoning.reasoning).toBe("why");
   });
 
   it("GatewayError is an Error with status/code/retryable", () => {
@@ -97,8 +103,8 @@ describe("domain types", () => {
 });
 
 describe("config types", () => {
-  it("ProviderName is mock|gemini|ollama|openai|anthropic|openrouter|opencode", () => {
-    expectTypeOf<ProviderName>().toEqualTypeOf<"mock" | "gemini" | "ollama" | "openai" | "anthropic" | "openrouter" | "opencode">();
+  it("ProviderName is mock|gemini|ollama|openai|anthropic|openrouter|opencode|groq", () => {
+    expectTypeOf<ProviderName>().toEqualTypeOf<"mock" | "gemini" | "ollama" | "openai" | "anthropic" | "openrouter" | "opencode" | "groq">();
   });
 
   it("GatewayConfig has all required fields with correct types", () => {
@@ -137,11 +143,17 @@ describe("provider types", () => {
       (req: ChatRequest, signal: AbortSignal) => Promise<ChatResponse>
     >();
     // D1 contract: streamed pieces carry delta + optional terminal usage.
+    // Reasoning deltas are optional process evidence (never answer content).
     expectTypeOf<ProviderAdapter["chatStream"]>().toEqualTypeOf<
       (req: ChatRequest, signal: AbortSignal) => AsyncIterable<StreamChunk>
     >();
-    expectTypeOf<StreamChunk>().toEqualTypeOf<{ delta: string; usage?: TokenUsage }>();
+    expectTypeOf<StreamChunk>().toEqualTypeOf<{
+      delta: string;
+      reasoningDelta?: string;
+      usage?: TokenUsage;
+    }>();
     expectTypeOf<StreamChunk["delta"]>().toEqualTypeOf<string>();
+    expectTypeOf<StreamChunk["reasoningDelta"]>().toEqualTypeOf<string | undefined>();
     expectTypeOf<StreamChunk["usage"]>().toEqualTypeOf<TokenUsage | undefined>();
   });
 
@@ -160,6 +172,7 @@ describe("provider types", () => {
       apiKey: string;
       defaultModel: string;
       extraHeaders?: Record<string, string>;
+      stripModelPrefix?: string;
     }>();
     const p: ProviderAdapter = new OpenAICompatibleProvider({
       name: "gemini",

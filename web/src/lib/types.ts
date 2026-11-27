@@ -69,7 +69,15 @@ export interface GatewayConfig {
   semanticThreshold: number;
   semanticTopK: number;
   semanticTtlSec: number;
+  semanticLexicalGuard?: boolean;
   upstreamTimeoutMs: number;
+  fallbackProviders?: string[];
+}
+
+export interface BreakerStatus {
+  state: "closed" | "open" | "half_open";
+  failures: number;
+  cooldownRemainingMs: number;
 }
 
 /** GET /health */
@@ -80,6 +88,7 @@ export interface HealthInfo {
   semantic: string;
   embedder: string;
   config?: GatewayConfig;
+  breakers?: Record<string, BreakerStatus>;
 }
 
 /** GET /metrics — mirrors src/observability/metrics.ts MetricsSnapshot. */
@@ -91,11 +100,14 @@ export interface MetricsSnapshot {
   singleflight_leaders: number;
   provider_requests: number;
   provider_errors: number;
+  provider_timeouts?: number;
   cache_lookup_failed: number;
   cache_write_failed: number;
   semantic_hits: number;
   semantic_misses: number;
   semantic_errors: number;
+  semantic_guard_rejects?: number;
+  exact_cache_bypasses?: number;
   fallback_count: number;
   breaker_open: number;
   tokens_in: number;
@@ -115,6 +127,8 @@ export interface MetricsSnapshot {
   avg_provider_ms: number;
   hit_rate: number;
   provider_calls_avoided: number;
+  total_calls_avoided?: number;
+  semantic_guard_reasons?: Record<string, number>;
 }
 
 /** Honest zeros for a cold gateway — never fabricate traffic. */
@@ -126,11 +140,14 @@ export const EMPTY_METRICS: MetricsSnapshot = {
   singleflight_leaders: 0,
   provider_requests: 0,
   provider_errors: 0,
+  provider_timeouts: 0,
   cache_lookup_failed: 0,
   cache_write_failed: 0,
   semantic_hits: 0,
   semantic_misses: 0,
   semantic_errors: 0,
+  semantic_guard_rejects: 0,
+  exact_cache_bypasses: 0,
   fallback_count: 0,
   breaker_open: 0,
   tokens_in: 0,
@@ -150,6 +167,8 @@ export const EMPTY_METRICS: MetricsSnapshot = {
   avg_provider_ms: 0,
   hit_rate: 0,
   provider_calls_avoided: 0,
+  total_calls_avoided: 0,
+  semantic_guard_reasons: {},
 };
 
 /** GET /providers */
@@ -160,6 +179,7 @@ export interface ProviderStatus {
   models: string[];
   configured: boolean;
   active: boolean;
+  health?: BreakerStatus;
 }
 
 export interface Usage {
@@ -181,13 +201,24 @@ export interface ChatPayload {
   temperature?: number;
   stream: boolean;
   max_tokens?: number;
+  /**
+   * Nucleus sampling. Setting it also **skips the semantic cache** by gateway
+   * policy (the stored row cannot prove top_p matched) — the agent uses that to
+   * guarantee a step never reuses another step's artifact.
+   */
+  top_p?: number;
 }
 
 /** Minimal OpenAI-shaped response (JSON mode) / SSE frame shape. */
 export interface ChatCompletionChoice {
   index?: number;
-  message?: { role?: string; content?: string | null };
-  delta?: { role?: string; content?: string | null };
+  /**
+   * `reasoning_content` is the provider's reasoning trace (DeepSeek,
+   * OpenRouter, Anthropic thinking): process evidence the UI shows, never
+   * mixed into the answer text.
+   */
+  message?: { role?: string; content?: string | null; reasoning_content?: string | null };
+  delta?: { role?: string; content?: string | null; reasoning_content?: string | null };
   finish_reason?: string | null;
 }
 
@@ -208,18 +239,29 @@ export interface Evidence {
   keyId?: string | null;
   provider: string | null;
   cache: CacheVerdict | null;
+  cacheLayer?: string | null;
+  cacheGuard?: string | null;
   cacheHash: string | null;
   latencyMs: number | null;
   ttftMs?: number | null;
   coalesced?: boolean | null;
   semanticSimilarity?: number | null;
   fallback?: boolean | null;
+  fallbackFrom?: string | null;
+  fallbackModel?: string | null;
   usage?: Usage | null;
 }
 
-/** One SSE content delta: `delta` chunk, accumulated `text`, running count. */
+/**
+ * One SSE chunk. Content frames carry `delta` + accumulated `text`; reasoning
+ * frames carry `reasoningDelta` + accumulated `reasoning` (and an empty
+ * `delta`, so consumers that only render answers keep working unchanged).
+ */
 export interface StreamChunk {
   delta: string;
+  reasoningDelta: string;
+  /** Full reasoning accumulated so far ("" until the provider reasons). */
+  reasoning: string;
   text: string;
   chunks: number;
 }
@@ -237,6 +279,8 @@ export interface MessageMeta {
   estimated?: boolean;
   cacheHash?: string;
   canonical?: string;
+  /** Time spent in the reasoning phase before the first answer token (ms). */
+  reasoningMs?: number;
   requestId: string;
   /** ISO timestamp. */
   at: string;
@@ -247,6 +291,8 @@ export interface ChatMessage {
   role: "user" | "assistant";
   kind: "normal" | "error" | "notice";
   text: string;
+  /** Provider reasoning trace for this reply (process evidence, shown above text). */
+  reasoning?: string;
   meta?: MessageMeta;
   /**
    * Full reply evidence (lane, key id, coalescing, fallback, similarity).
@@ -271,8 +317,16 @@ export interface LastIO {
   evidence: Evidence;
   usage?: Usage | null;
   text: string;
+  /** Reasoning trace captured with this exchange (if the provider reported one). */
+  reasoning?: string;
   mode: "json" | "stream";
   error?: string;
+}
+
+/** Item in the in-memory request history feed (newest first). */
+export interface RequestHistoryEntry extends LastIO {
+  id: string;
+  at: string;
 }
 
 /**

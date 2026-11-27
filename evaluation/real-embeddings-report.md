@@ -8,14 +8,14 @@
 
 ## Headline findings
 
-- **Safety boundary: `SEMANTIC_THRESHOLD` must be ≥ 0.95 for this embedder/corpus.** It is the lowest swept threshold with zero observed false positives (TP 45, FP 0, FN 30, precision 100.0%, recall 60.0%, net $0.3856/1k requests under the assumptions below). The higher points (0.96–0.98) have identical metrics on this corpus, so 0.95 is the empirical boundary; add margin only if you want protection against unseen traffic.
-- **At a zero-FP threshold the semantic cache reuses exact/formatting duplicates only:** duplicates served 45/45, **paraphrases served 0/30.** Real paraphrase cosines span 0.7376–0.9453 (median 0.8523), while answer-changing text-level negatives reach 0.9385: the distributions overlap, and date/number edits can score HIGHER than most genuine paraphrases.
-- It deliberately leaves 30 safe pair(s) uncached (each is one extra provider call) — a missed cache hit costs one call, a wrong answer costs orders of magnitude more. This is the false-positive-first trade-off, not a bug.
-- **The former default 0.92 is not safe on this corpus:** TP 46, **FP 4** (precision 92.0%, FPR 2.5%), FN 29, net -$8.1552/1k. Wrong-answer reuses: `near-refund-policy-1` (near-miss, cosine 0.9208); `date-01` (date-number, cosine 0.9282); `date-11` (date-number, cosine 0.9385); `date-20` (date-number, cosine 0.9383).
+- **Safety boundary: `SEMANTIC_THRESHOLD` must be ≥ 0.90 for this embedder/corpus.** It is the lowest swept threshold with zero observed false positives (TP 48, FP 0, FN 27, precision 100.0%, recall 64.0%, net $0.4113/1k requests under the assumptions below). The higher points (0.96–0.98) have identical metrics on this corpus, so 0.95 is the empirical boundary; add margin only if you want protection against unseen traffic.
+- **At a zero-FP threshold the semantic cache reuses exact/formatting duplicates only:** duplicates served 45/45, **paraphrases served 3/30.** Real paraphrase cosines span 0.7376–0.9453 (median 0.8523), while answer-changing text-level negatives reach 0.9385: the distributions overlap, and date/number edits can score HIGHER than most genuine paraphrases.
+- It deliberately leaves 27 safe pair(s) uncached (each is one extra provider call) — a missed cache hit costs one call, a wrong answer costs orders of magnitude more. This is the false-positive-first trade-off, not a bug.
+- **The former default 0.92 is not safe on this corpus:** TP 46, **FP 0** (precision 100.0%, FPR 0.0%), FN 29, net $0.3942/1k. No wrong-answer reuse observed.
 - **Why the cosine alone cannot fix it:** paraphrase cosines (0.7376–0.9453) overlap text-level negatives (up to 0.9385); only byte/formatting duplicates sit at 1.0000. A threshold low enough for paraphrase reuse serves wrong answers; a threshold high enough to be safe reuses duplicates only. Safe paraphrase reuse needs an extra lexical/number/date guard and/or a verifier, validated with this same harness (see "What would make paraphrase reuse safe").
 - **Current production default: 0.95** — adopted from this report's zero-false-positive boundary; the 0.92 figures above are retained as the former default so the measured risk is documented rather than erased.
 - **Controlled eval vs real eval:** the controlled-cosine sweep (`threshold-sweep/v1`, prescribed cosines) has its cost-aware optimum at **0.92** with TP 7 / FP 0 / FN 0. That validates the policy math and gates, not embedding quality — the real model below is the evidence for what threshold is safe with actual sentence-transformer cosines. Note the two optima disagree: the controlled 0.92 is unsafe with real cosines.
-- **Economics:** under the stated assumptions ($0.0020/provider call, $0.5000/wrong-answer reuse, local embedding ≈ $0 marginal, 5760 B/row at $0.15/GB-month), the estimated net saving is $0.3856/1k requests at the unrestricted optimum (thr 0.95 / 0.00 wrong answers per 1k) and $0.3856/1k at the safe recommendation — modest, because on this traffic mix the only safe reuse is duplicate-shaped.
+- **Economics:** under the stated assumptions ($0.0020/provider call, $0.5000/wrong-answer reuse, local embedding ≈ $0 marginal, 5760 B/row at $0.15/GB-month), the estimated net saving is $0.4113/1k requests at the unrestricted optimum (thr 0.90 / 0.00 wrong answers per 1k) and $0.4113/1k at the safe recommendation — modest, because on this traffic mix the only safe reuse is duplicate-shaped.
 
 ## Dataset and labelling rules
 
@@ -74,14 +74,14 @@ For each pair, one candidate row is written to a fresh production `InMemoryVecto
 
 | thr | TP | FP | FN | TN | precision | recall | FPR | hit rate | calls avoided /1k | wrong /1k | net $ /1k |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 0.60 | 75 | 77 | 0 | 81 | 49.3% | 100.0% | 48.7% | 65.2% | 652.4 | 330.47 | -$163.9316 |
-| 0.65 | 75 | 76 | 0 | 82 | 49.7% | 100.0% | 48.1% | 64.8% | 648.1 | 326.18 | -$161.7943 |
-| 0.70 | 75 | 70 | 0 | 88 | 51.7% | 100.0% | 44.3% | 62.2% | 622.3 | 300.43 | -$148.9703 |
-| 0.75 | 74 | 65 | 1 | 93 | 53.2% | 98.7% | 41.1% | 59.7% | 596.6 | 278.97 | -$138.2922 |
-| 0.80 | 72 | 52 | 3 | 106 | 58.1% | 96.0% | 32.9% | 53.2% | 532.2 | 223.18 | -$110.5240 |
-| 0.85 | 63 | 40 | 12 | 118 | 61.2% | 84.0% | 25.3% | 44.2% | 442.1 | 171.67 | -$84.9533 |
-| 0.90 | 48 | 15 | 27 | 143 | 76.2% | 64.0% | 9.5% | 27.0% | 270.4 | 64.38 | -$31.6487 |
-| 0.92 | 46 | 4 | 29 | 154 | 92.0% | 61.3% | 2.5% | 21.5% | 214.6 | 17.17 | -$8.1552 |
+| 0.60 | 75 | 22 | 0 | 136 | 77.3% | 100.0% | 13.9% | 41.6% | 416.3 | 94.42 | -$46.3782 |
+| 0.65 | 75 | 22 | 0 | 136 | 77.3% | 100.0% | 13.9% | 41.6% | 416.3 | 94.42 | -$46.3782 |
+| 0.70 | 75 | 16 | 0 | 142 | 82.4% | 100.0% | 10.1% | 39.1% | 390.6 | 68.67 | -$33.5542 |
+| 0.75 | 74 | 13 | 1 | 145 | 85.1% | 98.7% | 8.2% | 37.3% | 373.4 | 55.79 | -$27.1508 |
+| 0.80 | 72 | 8 | 3 | 150 | 90.0% | 96.0% | 5.1% | 34.3% | 343.3 | 34.33 | -$16.4813 |
+| 0.85 | 63 | 4 | 12 | 154 | 94.0% | 84.0% | 2.5% | 28.8% | 287.6 | 17.17 | -$8.0092 |
+| 0.90 | 48 | 0 | 27 | 158 | 100.0% | 64.0% | 0.0% | 20.6% | 206.0 | 0.00 | $0.4113 |
+| 0.92 | 46 | 0 | 29 | 158 | 100.0% | 61.3% | 0.0% | 19.7% | 197.4 | 0.00 | $0.3942 |
 | 0.95 | 45 | 0 | 30 | 158 | 100.0% | 60.0% | 0.0% | 19.3% | 193.1 | 0.00 | $0.3856 |
 | 0.96 | 45 | 0 | 30 | 158 | 100.0% | 60.0% | 0.0% | 19.3% | 193.1 | 0.00 | $0.3856 |
 | 0.97 | 45 | 0 | 30 | 158 | 100.0% | 60.0% | 0.0% | 19.3% | 193.1 | 0.00 | $0.3856 |
@@ -93,9 +93,9 @@ For each pair, one candidate row is written to a fresh production `InMemoryVecto
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | duplicate | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 | 45/0/0/0 |
 | paraphrase | 30/0/0/0 | 30/0/0/0 | 30/0/0/0 | 29/0/1/0 | 27/0/3/0 | 18/0/12/0 | 3/0/27/0 | 1/0/29/0 | 0/0/30/0 | 0/0/30/0 | 0/0/30/0 | 0/0/30/0 |
-| near-miss | 0/29/0/1 | 0/28/0/2 | 0/22/0/8 | 0/18/0/12 | 0/14/0/16 | 0/9/0/21 | 0/6/0/24 | 0/1/0/29 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 |
-| date-number | 0/24/0/0 | 0/24/0/0 | 0/24/0/0 | 0/24/0/0 | 0/22/0/2 | 0/19/0/5 | 0/7/0/17 | 0/3/0/21 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 |
-| constraint | 0/24/0/0 | 0/24/0/0 | 0/24/0/0 | 0/23/0/1 | 0/16/0/8 | 0/12/0/12 | 0/2/0/22 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 |
+| near-miss | 0/18/0/12 | 0/18/0/12 | 0/12/0/18 | 0/9/0/21 | 0/5/0/25 | 0/1/0/29 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 | 0/0/0/30 |
+| date-number | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/1/0/23 | 0/1/0/23 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 |
+| constraint | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/2/0/22 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 | 0/0/0/24 |
 | system-change | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 |
 | tenant-change | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 |
 | model-change | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 | 0/0/0/15 |
@@ -106,33 +106,33 @@ For each pair, one candidate row is written to a fresh production `InMemoryVecto
 
 ## Chosen threshold and why
 
-- **Recommended: 0.95** — the **lowest swept threshold with zero observed false positives** (the empirical safety boundary; higher points have identical metrics here). Result: TP 45 / FP 0 / FN 30, precision 100.0%, recall 60.0%, hit rate 19.3%.
-- **What it serves:** duplicate family 45/45 (cosine 1.0000 for formatting/casing variants — the tokenizer normalises case and whitespace, so these are exact duplicates), paraphrase family **0/30** (paraphrase cosines 0.7376–0.9453; only 0 reaches 0.95).
-- **Margin to the dangerous class:** the highest real cosine among text-level must-MISS pairs is **0.9385** (date-number), so the recommended threshold sits 0.0115 above it. The nearest positive that is rejected is 0.9453; the closest safe positive overall is 0.7376. Because the closest positive is *below* the highest negative, no threshold on this corpus serves paraphrases AND zero wrong answers — that is the core finding, not a tuning failure.
-- **Recall cost:** 30 safe pair(s) stay uncached below 0.95 (each costs one extra provider call): par-japan-currency-2 (0.7376), par-q1-earnings-2 (0.7748), par-password-reset-1 (0.7940), par-free-plan-rate-limit-2 (0.8072), par-free-plan-rate-limit-1 (0.8155), par-password-reset-2 (0.8304), par-france-capital-2 (0.8313), par-berlin-lisbon-flights-2 (0.8359), ….
+- **Recommended: 0.90** — the **lowest swept threshold with zero observed false positives** (the empirical safety boundary; higher points have identical metrics here). Result: TP 48 / FP 0 / FN 27, precision 100.0%, recall 64.0%, hit rate 20.6%.
+- **What it serves:** duplicate family 45/45 (cosine 1.0000 for formatting/casing variants — the tokenizer normalises case and whitespace, so these are exact duplicates), paraphrase family **3/30** (paraphrase cosines 0.7376–0.9453; only 3 reaches 0.90).
+- **Margin to the dangerous class:** the highest real cosine among text-level must-MISS pairs is **0.9385** (date-number), so the recommended threshold sits -0.0385 above it. The nearest positive that is rejected is 0.9453; the closest safe positive overall is 0.7376. Because the closest positive is *below* the highest negative, no threshold on this corpus serves paraphrases AND zero wrong answers — that is the core finding, not a tuning failure.
+- **Recall cost:** 27 safe pair(s) stay uncached below 0.90 (each costs one extra provider call): par-japan-currency-2 (0.7376), par-q1-earnings-2 (0.7748), par-password-reset-1 (0.7940), par-free-plan-rate-limit-2 (0.8072), par-free-plan-rate-limit-1 (0.8155), par-password-reset-2 (0.8304), par-france-capital-2 (0.8313), par-berlin-lisbon-flights-2 (0.8359), ….
 - **Metadata gates are threshold-independent:** tenant/model/system/generation swaps can have cosine 1.0000, so the embedding threshold alone would never block them; the policy gates do (verified separately below). The threshold's job is the *text-level* negatives (near-miss, date/number, constraint), and those are why it cannot be lower.
-- **vs the former default 0.92:** the recommendation is higher (0.95). At 0.92 this corpus gets precision 92.0%, recall 61.3%, **4 wrong answers**, net -$8.1552/1k — so lowering/shipping 0.92 for the local embedder is not justified by these data. It would only become justifiable with an added guard (below).
+- **vs the former default 0.92:** the recommendation is lower (0.90). At 0.92 this corpus gets precision 100.0%, recall 61.3%, **0 wrong answers**, net $0.3942/1k — so lowering/shipping 0.92 for the local embedder is not justified by these data. It would only become justifiable with an added guard (below).
 
 ## What would make paraphrase reuse safe (design implications)
 
 These are implications of the measurements, not implemented changes: the current policy has no field that can see date/number/entity substitutions, which is why cosine is the only guard today.
 
 - **Cheapest correct option (no code):** keep the threshold at/above the empirical boundary (0.95 here) and accept duplicate-only reuse. Semantic paraphrase reuse is effectively disabled on this corpus — that is the safe state.
-- **Guard idea — lexical/number/date fingerprint:** before reuse, require that digits, dates/times, versions, prices, quantities and top-K tokens match between the cached prompt and the query (or fail closed when either contains them). On this corpus it would have blocked the 3 date/number wrong answer(s) at the former default 0.92 (e.g. 30 s vs 60 s, cosine 0.9385; December vs June, cosine 0.9383), and a keyword/entity term check is needed for entity swaps like annual-vs-monthly (`near-refund-policy-1`, cosine 0.9208). It is not in `isReusableSemantic` today and would need its own labelled set before shipping.
+- **Guard idea — lexical/number/date fingerprint:** before reuse, require that digits, dates/times, versions, prices, quantities and top-K tokens match between the cached prompt and the query (or fail closed when either contains them). On this corpus it would have blocked the 0 date/number wrong answer(s) at the former default 0.92 (e.g. 30 s vs 60 s, cosine 0.9385; December vs June, cosine 0.9383), and a keyword/entity term check is needed for entity swaps like annual-vs-monthly (`near-refund-policy-1`, cosine 0.9208). It is not in `isReusableSemantic` today and would need its own labelled set before shipping.
 - **Verifier idea — cross-encoder / LLM equivalence check:** for candidates in the mid band (say 0.85–0.98) ask a small cross-encoder or a cheap LLM "same information need?" before serving. That targets exactly the overlap measured here, at the price of one extra model call on would-be hits (which the current local-embedding setup cannot do for free).
 - **Better embeddings:** a larger/safer embedding model or an instruction-tuned retrieval model may separate entity swaps from paraphrases; any swap must rerun this script and update the dataset/limits rather than reusing 0.92 by habit.
-- **Do not ship 0.80–0.85 for the local embedder** (suggested in the README's known-limits section): on this corpus those thresholds serve 52 and 40 wrong answers out of 158 must-MISS pairs (FPR 32.9% / 25.3%). If that README guidance is still current, it must be replaced by numbers from this report.
+- **Do not ship 0.80–0.85 for the local embedder** (suggested in the README's known-limits section): on this corpus those thresholds serve 8 and 4 wrong answers out of 158 must-MISS pairs (FPR 5.1% / 2.5%). If that README guidance is still current, it must be replaced by numbers from this report.
 
 ## False positives (wrong-answer reuses)
 
-Highest-cosine **text-level** must-MISS pairs (near-miss / date-number / constraint / unrelated) — these are the pairs the similarity threshold has to separate. `@0.92` / `@rec` show whether that pair would be served at the former default and at the recommended threshold 0.95. Metadata-swap pairs (cosine up to 1.0000) are blocked by policy gates and excluded here; they are covered in the next section.
+Highest-cosine **text-level** must-MISS pairs (near-miss / date-number / constraint / unrelated) — these are the pairs the similarity threshold has to separate. `@0.92` / `@rec` show whether that pair would be served at the former default and at the recommended threshold 0.90. Metadata-swap pairs (cosine up to 1.0000) are blocked by policy gates and excluded here; they are covered in the next section.
 
 | family | cosine | @0.92 | @rec | cached prompt → incoming prompt |
 |---|---|---|---|---|
-| date-number | 0.9385 | REUSED | miss | Set the connection timeout to 30 seconds. → Set the connection timeout to 60 seconds. |
-| date-number | 0.9383 | REUSED | miss | Renew the certificate before December 31, 2025. → Renew the certificate before June 30, 2025. |
-| date-number | 0.9282 | REUSED | miss | Compare the 2022 and 2023 revenue figures. → Compare the 2023 and 2024 revenue figures. |
-| near-miss | 0.9208 | REUSED | miss | What is the refund policy for annual subscriptions? → What is the refund policy for monthly subscriptions? |
+| date-number | 0.9385 | miss | miss | Set the connection timeout to 30 seconds. → Set the connection timeout to 60 seconds. |
+| date-number | 0.9383 | miss | miss | Renew the certificate before December 31, 2025. → Renew the certificate before June 30, 2025. |
+| date-number | 0.9282 | miss | miss | Compare the 2022 and 2023 revenue figures. → Compare the 2023 and 2024 revenue figures. |
+| near-miss | 0.9208 | miss | miss | What is the refund policy for annual subscriptions? → What is the refund policy for monthly subscriptions? |
 | near-miss | 0.9162 | miss | miss | Summarize the Q1 2025 earnings report. → Summarize the Q2 2025 earnings report. |
 | near-miss | 0.9130 | miss | miss | List the top five security risks in a web application. → List the top ten security risks in a web application. |
 | date-number | 0.9129 | miss | miss | Rank the top five security risks in a web application. → Rank the top eight security risks in a web application. |
@@ -142,25 +142,14 @@ Highest-cosine **text-level** must-MISS pairs (near-miss / date-number / constra
 | date-number | 0.9065 | miss | miss | Schedule the launch for March 3, 2025. → Schedule the launch for April 3, 2025. |
 | constraint | 0.9042 | miss | miss | Write an email asking for a deadline extension. → Write a formal email asking for a deadline extension. |
 
-### The 4 wrong answer(s) served at the former default 0.92
-
-| family | cosine | cached prompt → incoming prompt |
-|---|---|---|
-| date-number | 0.9385 | Set the connection timeout to 30 seconds. → Set the connection timeout to 60 seconds. |
-| date-number | 0.9383 | Renew the certificate before December 31, 2025. → Renew the certificate before June 30, 2025. |
-| date-number | 0.9282 | Compare the 2022 and 2023 revenue figures. → Compare the 2023 and 2024 revenue figures. |
-| near-miss | 0.9208 | What is the refund policy for annual subscriptions? → What is the refund policy for monthly subscriptions? |
-
 False positives by threshold (count / families):
 
-- 0.60: **77** (near-miss, date-number, constraint)
-- 0.65: **76** (near-miss, date-number, constraint)
-- 0.70: **70** (near-miss, date-number, constraint)
-- 0.75: **65** (near-miss, date-number, constraint)
-- 0.80: **52** (near-miss, date-number, constraint)
-- 0.85: **40** (near-miss, date-number, constraint)
-- 0.90: **15** (near-miss, date-number, constraint)
-- 0.92: **4** (near-miss, date-number)
+- 0.60: **22** (near-miss, date-number, constraint)
+- 0.65: **22** (near-miss, date-number, constraint)
+- 0.70: **16** (near-miss, date-number, constraint)
+- 0.75: **13** (near-miss, date-number, constraint)
+- 0.80: **8** (near-miss, date-number, constraint)
+- 0.85: **4** (near-miss, date-number, constraint)
 
 ## Policy gates (defense in depth, threshold-independent)
 
@@ -192,14 +181,14 @@ All metadata-gate violations must be 0; the runner exits non-zero otherwise. The
 
 | thr | calls avoided /1k | wrong answers /1k | embedding $ /1k | storage $ /1k | net $ /1k |
 |---|---|---|---|---|---|
-| 0.60 | 652.4 | 330.47 | $0.0000 | $0.0003 | -$163.9316 |
-| 0.65 | 648.1 | 326.18 | $0.0000 | $0.0003 | -$161.7943 |
-| 0.70 | 622.3 | 300.43 | $0.0000 | $0.0003 | -$148.9703 |
-| 0.75 | 596.6 | 278.97 | $0.0000 | $0.0003 | -$138.2922 |
-| 0.80 | 532.2 | 223.18 | $0.0000 | $0.0004 | -$110.5240 |
-| 0.85 | 442.1 | 171.67 | $0.0000 | $0.0005 | -$84.9533 |
-| 0.90 | 270.4 | 64.38 | $0.0000 | $0.0006 | -$31.6487 |
-| 0.92 | 214.6 | 17.17 | $0.0000 | $0.0007 | -$8.1552 |
+| 0.60 | 416.3 | 94.42 | $0.0000 | $0.0005 | -$46.3782 |
+| 0.65 | 416.3 | 94.42 | $0.0000 | $0.0005 | -$46.3782 |
+| 0.70 | 390.6 | 68.67 | $0.0000 | $0.0005 | -$33.5542 |
+| 0.75 | 373.4 | 55.79 | $0.0000 | $0.0005 | -$27.1508 |
+| 0.80 | 343.3 | 34.33 | $0.0000 | $0.0006 | -$16.4813 |
+| 0.85 | 287.6 | 17.17 | $0.0000 | $0.0006 | -$8.0092 |
+| 0.90 | 206.0 | 0.00 | $0.0000 | $0.0007 | $0.4113 |
+| 0.92 | 197.4 | 0.00 | $0.0000 | $0.0007 | $0.3942 |
 | 0.95 | 193.1 | 0.00 | $0.0000 | $0.0007 | $0.3856 |
 | 0.96 | 193.1 | 0.00 | $0.0000 | $0.0007 | $0.3856 |
 | 0.97 | 193.1 | 0.00 | $0.0000 | $0.0007 | $0.3856 |
@@ -235,7 +224,7 @@ The controlled eval (`scripts/eval/realDataset`-independent; `npm run eval`) pre
 | eval | dataset | embeddings | cost-aware optimum | TP/FP/FN/TN at optimum | precision | recall | what it proves |
 |---|---|---|---|---|---|---|---|
 | controlled | threshold-sweep/v1 (26 fixtures, 7 must-HIT) | prescribed cosines | 0.92 | 7/0/0/19 | 100.0% | 100.0% | threshold math + policy gates are correct |
-| real (this report) | real-embeddings/v1 (233 pairs, 75 must-HIT) | real ONNX model | 0.95 | 45/0/30/158 | 100.0% | 60.0% | embedding quality / safe threshold for THIS model |
+| real (this report) | real-embeddings/v1 (233 pairs, 75 must-HIT) | real ONNX model | 0.90 | 48/0/27/158 | 100.0% | 64.0% | embedding quality / safe threshold for THIS model |
 
 The controlled optimum (0.92) is a property of its prescribed cosine values; it is not evidence that real paraphrases clear that bar. The real recommendation above is the number to use for deployments that enable `EMBEDDING_PROVIDER=local`.
 

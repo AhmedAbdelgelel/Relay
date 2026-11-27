@@ -17,7 +17,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Badge, Card, CardTitle } from "@/components/ui";
+import Link from "next/link";
+import { Badge, Card } from "@/components/ui";
+import { IconBolt, IconSettings } from "@/components/ui/icons";
+import { PageShell } from "@/components/pages/shared/PageShell";
 import {
   GatewayClient,
   GatewayError,
@@ -58,6 +61,10 @@ interface StreamingState {
   model: string;
   chunks: number;
   elapsedMs: number;
+  /** Reasoning text accumulated so far (empty until the model starts reasoning). */
+  reasoning: string;
+  /** Time spent in the reasoning phase before the first answer token (ms). */
+  reasoningMs: number | null;
 }
 
 interface RunState {
@@ -189,6 +196,10 @@ export default function PlaygroundPage(): ReactNode {
   const aborterRef = useRef<AbortController | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
+  /** Reasoning accumulated for the in-flight run (shown live, then stored). */
+  const reasoningRef = useRef("");
+  const reasoningStartRef = useRef<number | null>(null);
+  const reasoningMsRef = useRef<number | null>(null);
 
   /* draft + derived values */
 
@@ -227,6 +238,8 @@ export default function PlaygroundPage(): ReactNode {
           model: streaming.model,
           chunks: streaming.chunks,
           elapsedMs: streaming.elapsedMs,
+          reasoning: streaming.reasoning,
+          reasoningMs: streaming.reasoningMs,
         }
       : null;
   const pendingRow: PendingState | null = useMemo(
@@ -323,6 +336,11 @@ export default function PlaygroundPage(): ReactNode {
 
     let messageId: string | null = null;
     let ttftMs: number | null = null;
+    // A new run starts with an empty reasoning trace; the previous run's
+    // process text must never leak into this response.
+    reasoningRef.current = "";
+    reasoningStartRef.current = null;
+    reasoningMsRef.current = null;
 
     const makeMeta = (args: {
       verdict: MessageMeta["verdict"];
@@ -335,6 +353,7 @@ export default function PlaygroundPage(): ReactNode {
       completionTokens?: number;
       estimated?: boolean;
       cacheHash?: string | null;
+      reasoningMs?: number;
       requestId: string;
     }): MessageMeta => ({
       verdict: args.verdict,
@@ -347,6 +366,7 @@ export default function PlaygroundPage(): ReactNode {
       completionTokens: args.completionTokens,
       estimated: args.estimated,
       cacheHash: args.cacheHash ?? undefined,
+      reasoningMs: args.reasoningMs,
       canonical,
       requestId: args.requestId,
       at: new Date().toISOString(),
@@ -380,9 +400,25 @@ export default function PlaygroundPage(): ReactNode {
         const res = await client.chatStream(payload, {
           signal: controller.signal,
           requestId: sentId,
+          cacheControl: form.bypassCache ? "no-cache" : undefined,
           onChunk: (chunk) => {
             const now = performance.now();
-            if (ttftMs === null) ttftMs = now - t0;
+            if (chunk.reasoningDelta) {
+              // Reasoning phase: the first reasoning frame opens the assistant
+              // row so the process is visible before any answer token lands.
+              if (reasoningStartRef.current === null) reasoningStartRef.current = now;
+              reasoningRef.current = chunk.reasoning;
+            }
+            if (chunk.delta && reasoningMsRef.current === null) {
+              // First answer token marks the end of the reasoning phase. Under
+              // 250 ms the phase label would round to "0.0s", so treat that as
+              // "reasoning finished immediately" and show no duration.
+              if (reasoningStartRef.current !== null) {
+                const spent = now - reasoningStartRef.current;
+                reasoningMsRef.current = spent >= 250 ? Math.round(spent) : null;
+              }
+              if (ttftMs === null) ttftMs = now - t0;
+            }
             let id = messageId;
             if (id === null) {
               id = newId("m");
@@ -392,10 +428,14 @@ export default function PlaygroundPage(): ReactNode {
                 role: "assistant",
                 kind: "normal",
                 text: chunk.text,
+                ...(reasoningRef.current ? { reasoning: reasoningRef.current } : {}),
               });
               setPending(null);
             } else {
-              updateMessage(chatId, id, { text: chunk.text });
+              updateMessage(chatId, id, {
+                text: chunk.text,
+                ...(reasoningRef.current ? { reasoning: reasoningRef.current } : {}),
+              });
             }
             setStreaming({
               chatId,
@@ -404,6 +444,8 @@ export default function PlaygroundPage(): ReactNode {
               model: payload.model,
               chunks: chunk.chunks,
               elapsedMs: now - t0,
+              reasoning: reasoningRef.current,
+              reasoningMs: reasoningMsRef.current,
             });
           },
         });
@@ -425,9 +467,19 @@ export default function PlaygroundPage(): ReactNode {
             requestId: evidence.requestId ?? sentId,
           });
           if (messageId === null) {
-            appendMessage(chatId, { id, role: "assistant", kind: "normal", text: "Stopped.", meta });
+            appendMessage(chatId, {
+              id,
+              role: "assistant",
+              kind: "normal",
+              text: "Stopped.",
+              meta,
+              ...(reasoningRef.current ? { reasoning: reasoningRef.current } : {}),
+            });
           } else {
-            updateMessage(chatId, messageId, { meta });
+            updateMessage(chatId, messageId, {
+              meta,
+              ...(reasoningRef.current ? { reasoning: reasoningRef.current } : {}),
+            });
           }
           updateMessage(chatId, id, { evidence });
           setLastRun({ messageId: id, payload });
@@ -442,6 +494,7 @@ export default function PlaygroundPage(): ReactNode {
             evidence,
             usage: res.usage,
             text: res.text,
+            ...(reasoningRef.current ? { reasoning: reasoningRef.current } : {}),
             mode: "stream",
             error: "aborted",
           });
@@ -510,6 +563,8 @@ export default function PlaygroundPage(): ReactNode {
             }
           : estimateTokensFromPayload(payload, res.text);
         const id = messageId ?? newId("m");
+        const reasoning = res.reasoning || reasoningRef.current;
+        const reasoningMs = reasoningMsRef.current ?? undefined;
         const meta = makeMeta({
           verdict: evidence.cache,
           provider: evidence.provider,
@@ -521,12 +576,24 @@ export default function PlaygroundPage(): ReactNode {
           completionTokens: tokens.completionTokens,
           estimated: tokens.estimated,
           cacheHash: evidence.cacheHash,
+          reasoningMs,
           requestId: evidence.requestId ?? sentId,
         });
         if (messageId === null) {
-          appendMessage(chatId, { id, role: "assistant", kind: "normal", text: res.text, meta });
+          appendMessage(chatId, {
+            id,
+            role: "assistant",
+            kind: "normal",
+            text: res.text,
+            meta,
+            ...(reasoning ? { reasoning } : {}),
+          });
         } else {
-          updateMessage(chatId, messageId, { text: res.text, meta });
+          updateMessage(chatId, messageId, {
+            text: res.text,
+            meta,
+            ...(reasoning ? { reasoning } : {}),
+          });
         }
         updateMessage(chatId, id, { evidence });
         setLastRun({ messageId: id, payload });
@@ -540,6 +607,7 @@ export default function PlaygroundPage(): ReactNode {
           evidence,
           usage: res.usage,
           text: res.text,
+          ...(reasoning ? { reasoning } : {}),
           mode: "stream",
         });
         publish(
@@ -557,10 +625,16 @@ export default function PlaygroundPage(): ReactNode {
       }
 
       // JSON mode.
-      const res = await client.chat(payload, { signal: controller.signal, requestId: sentId });
+      const res = await client.chat(payload, {
+        signal: controller.signal,
+        requestId: sentId,
+        cacheControl: form.bypassCache ? "no-cache" : undefined,
+      });
       const latencyMs = performance.now() - t0;
       const evidence = res.evidence;
-      const reply = res.json.choices?.[0]?.message?.content ?? "";
+      const choice = res.json.choices?.[0]?.message;
+      const reply = choice?.content ?? "";
+      const reasoning = choice?.reasoning_content ?? undefined;
       const usage = res.json.usage ?? null;
       const model = res.json.model ?? payload.model;
 
@@ -577,7 +651,14 @@ export default function PlaygroundPage(): ReactNode {
           cacheHash: evidence.cacheHash,
           requestId: evidence.requestId ?? sentId,
         });
-        appendMessage(chatId, { id, role: "assistant", kind: "notice", text: EMPTY_NOTICE, meta });
+        appendMessage(chatId, {
+          id,
+          role: "assistant",
+          kind: "notice",
+          text: EMPTY_NOTICE,
+          meta,
+          ...(reasoning ? { reasoning } : {}),
+        });
         updateMessage(chatId, id, { evidence });
         recordStats(
           evidence,
@@ -593,6 +674,7 @@ export default function PlaygroundPage(): ReactNode {
           evidence,
           usage,
           text: reply,
+          ...(reasoning ? { reasoning } : {}),
           mode: "json",
         });
         publish(
@@ -628,7 +710,14 @@ export default function PlaygroundPage(): ReactNode {
         cacheHash: evidence.cacheHash,
         requestId: evidence.requestId ?? sentId,
       });
-      appendMessage(chatId, { id, role: "assistant", kind: "normal", text: reply, meta });
+      appendMessage(chatId, {
+        id,
+        role: "assistant",
+        kind: "normal",
+        text: reply,
+        meta,
+        ...(reasoning ? { reasoning } : {}),
+      });
       updateMessage(chatId, id, { evidence });
       setLastRun({ messageId: id, payload });
       recordStats(evidence, tokens, latencyMs, { error: null });
@@ -638,6 +727,7 @@ export default function PlaygroundPage(): ReactNode {
         evidence,
         usage,
         text: reply,
+        ...(reasoning ? { reasoning } : {}),
         mode: "json",
       });
       publish(
@@ -774,10 +864,17 @@ export default function PlaygroundPage(): ReactNode {
     const text = form.user.trim();
     if (!text) return;
     const chatId = activeChatId ?? newChat();
+    const priorHistory =
+      form.multiTurn && activeChat
+        ? activeChat.messages
+            .filter((m) => m.role === "user" || (m.role === "assistant" && m.kind === "normal"))
+            .map((m) => ({ role: m.role, content: m.text }))
+        : undefined;
     const payload = buildPayload({
       model: form.model,
       system: form.system,
       user: text,
+      ...(priorHistory?.length ? { history: priorHistory } : {}),
       stream: form.stream,
     });
     appendMessage(chatId, { id: newId("m"), role: "user", kind: "normal", text });
@@ -801,27 +898,30 @@ export default function PlaygroundPage(): ReactNode {
   };
 
   return (
-    <div className="page-enter mx-auto flex w-full max-w-[1200px] flex-col gap-4 px-5 py-6 md:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] leading-7 font-semibold text-ink">Playground</h1>
-          <p className="mt-1 text-[13px] text-ink-2">
-            Send real requests through the gateway · POST /v1/chat/completions
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="neutral" title="Routed by model id">
+    <PageShell
+      title="Playground"
+      sub="Send real requests through the gateway · POST /v1/chat/completions"
+      actions={
+        <>
+          <Badge tone="neutral" title="Routed by model id — the gateway picks the provider">
             {providerPillLabel(providerId)}
           </Badge>
-          {advanced && summary ? (
-            <span className="font-mono text-[11px] text-ink-3" title={summary.requestId}>
-              {summary.requestId.slice(0, 8)}
-            </span>
+          {advanced ? (
+            <Badge tone="accent" dot>
+              Advanced
+            </Badge>
           ) : null}
-        </div>
-      </header>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[390px_minmax(0,1fr)]">
+          <Link
+            href="/settings"
+            className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-line bg-surface px-3 text-[12px] font-medium text-ink-2 transition-colors duration-150 hover:bg-wash hover:text-ink"
+          >
+            <IconSettings size={13} className="text-ink-3" />
+            Settings → Advanced
+          </Link>
+        </>
+      }
+    >
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
         <RequestPanel
           form={form}
           onPatch={patchForm}
@@ -831,14 +931,39 @@ export default function PlaygroundPage(): ReactNode {
         />
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Card className="flex flex-col">
-            <CardTitle>Response</CardTitle>
+          {/* The response panel owns the viewport height on desktop so the
+              thread scrolls inside it and the composer stays put. */}
+          <Card
+            padded={false}
+            className="flex min-h-[440px] flex-col overflow-hidden lg:h-[calc(100dvh-10.5rem)]"
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 py-2.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="shrink-0 text-[13px] leading-5 font-semibold text-ink">Response</h2>
+                {running ? (
+                  <Badge tone="info" dot>
+                    Running
+                  </Badge>
+                ) : advanced && summary ? (
+                  <span
+                    className="hidden truncate font-mono text-[11px] text-ink-3 sm:inline"
+                    title={summary.requestId}
+                  >
+                    {summary.requestId.slice(0, 8)}
+                  </span>
+                ) : null}
+              </div>
+              <span className="min-w-0 truncate text-[11px] text-ink-3">
+                {selectionLabel} · {form.model}
+              </span>
+            </div>
+
             <div
               ref={threadRef}
               aria-live="polite"
               aria-busy={running}
               aria-label="Conversation"
-              className="flex max-h-[60dvh] min-h-[220px] flex-col gap-3 overflow-y-auto pr-1"
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
             >
               <Thread
                 chat={activeChat}
@@ -853,25 +978,41 @@ export default function PlaygroundPage(): ReactNode {
                 onPick={pickSuggestion}
               />
             </div>
+
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line-subtle px-4 py-2 text-[11px] text-ink-3">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <IconBolt size={12} className="shrink-0 text-accent" />
+                <span className="truncate">
+                  {form.stream
+                    ? "Streaming on · exact cache bypassed"
+                    : "Streaming off · exact cache enabled"}
+                </span>
+              </span>
+              <span className="hidden shrink-0 tabular-nums sm:inline">
+                {messages.length > 0
+                  ? `${messages.length} message${messages.length === 1 ? "" : "s"}`
+                  : "No messages yet"}
+              </span>
+            </div>
           </Card>
 
-          {/* Technical surfaces live behind Settings → Advanced (simple by default). */}
-          {advanced ? (
-            <>
-              <ResponseMeta summary={summary} />
+          {/* The process is always visible: what ran, where time went, which
+              layer answered. Only the raw session counters stay behind
+              Settings → Advanced, because they are aggregate noise. */}
+          <div className="flex flex-col gap-4">
+            <ResponseMeta summary={summary} />
 
-              <RequestTrace
-                payload={trace?.payload ?? null}
-                summary={trace?.summary ?? null}
-                running={trace?.running ?? false}
-                providerId={providerId}
-              />
+            <RequestTrace
+              payload={trace?.payload ?? null}
+              summary={trace?.summary ?? null}
+              running={trace?.running ?? false}
+              providerId={providerId}
+            />
 
-              <SessionPanel stats={stats} />
-            </>
-          ) : null}
+            {advanced ? <SessionPanel stats={stats} /> : null}
+          </div>
         </div>
       </div>
-    </div>
+    </PageShell>
   );
 }

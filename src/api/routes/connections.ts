@@ -20,7 +20,7 @@ const BodySchema = z.object({
   provider: z.enum(PROVIDER_NAMES, {
     errorMap: () => ({ message: `provider must be one of ${PROVIDER_NAMES.join("|")}` }),
   }),
-  provider_key: z.string().min(1, "provider_key is required"),
+  provider_key: z.string().min(1, "provider_key is required").max(4096, "provider_key is too long"),
   base_url: BaseUrlSchema.optional(),
 });
 

@@ -41,7 +41,7 @@ request
   → validation (400 before spend)
   → canonical request → sha256 → x-cache-hash
   → L1 exact cache (tenant-scoped key; memory LRU | Redis)
-  → L2 semantic lookup (embed → top-K → pure reuse policy)
+  → L2 semantic lookup (cached embed → bucketed top-K → pure reuse policy)
   → single-flight (key = tenant-scoped exact key; waiter abort never kills shared work)
   → provider chain (retry/backoff, per-target circuit breaker, no fallback for
     provider-specific model ids)
@@ -61,7 +61,7 @@ derived from verified auth, never `x-tenant-id`.
 | `src/api/routes/chat.ts` | HTTP only: validate, lane guard, orchestrate pipeline, headers, SSE, error map. Dependencies injected (`providers`, `cache`, `semanticStore`, `embedder`, `auth`). |
 | `src/providers/*` | `ProviderAdapter{name,configured,capabilities,chat,chatStream}`. Factories + `routeProviderName` (prefix routing) + capability gate; OpenAI-compatible adapters include OpenCode Go DeepSeek. No cache/policy imports. |
 | `src/cache/*` | `CacheRepository{get,set,del,ping}` (memory/Redis); `SemanticCacheStore{findSimilar,save,recordHit}` (memory vector/pgvector); `SingleFlight`. Bounded memory caps: exact 1000, semantic 2000. |
-| `src/embeddings/*` | `EmbeddingProvider{name,dimension,embed}`; 768-d; providers: local ONNX (default), Gemini, Ollama, mock. Wrong dim/non-finite throws. |
+| `src/embeddings/*` | `EmbeddingProvider{name,dimension,embed}`; 768-d; providers: local ONNX (default), Gemini, Ollama, mock. `CachedEmbedding` adds a bounded LRU plus in-flight coalescing in front of any provider (see §8); wrong dim/non-finite throws. |
 | `src/policy/reuse.ts` | Pure `isReusableSemantic(req, hit, {provider,threshold,tenant})`; checks provider, tenant, model, temperature, max_tokens, `top_p`/`stop` eligibility, system fingerprint, policy version, threshold, empty content. |
 | `src/routing/fallback.ts` | `buildChain`, `executeChain`, `TargetBreaker`; `buildChain` never duplicates a provider name. |
 | `src/auth/*` | Key/credential ports + memory/PG implementations; lane guard; SHA-256 hashed gateway keys; AES-256-GCM provider credentials. |
@@ -165,4 +165,7 @@ capabilities with known limitations (no rate limits, UI unauthenticated).
 - Every output-affecting supported field must be in the exact-cache identity and
   re-checked by policy before semantic reuse; fields the semantic store cannot
   prove equivalent (`top_p`, `stop`) skip semantic lookup/admission.
-
+- `EMBEDDING_CACHE_ENTRIES` (default 512, `0` disables) bounds a per-process LRU
+  of query embeddings and coalesces concurrent identical queries into one inner
+  embed. It is transparent: `name`/`dimension` still come from the provider, a
+  cache hit returns the same vector, and a failed embed is never cached.

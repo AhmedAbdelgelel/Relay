@@ -29,6 +29,7 @@ import {
   type HealthInfo,
   type LastIO,
   type MetricsSnapshot,
+  type RequestHistoryEntry,
   type SessionStats,
 } from "./types";
 
@@ -39,6 +40,7 @@ export const CHATS_KEY = "llm-gateway-chats-v1";
 export const ADVANCED_KEY = "llm-gateway-advanced";
 
 export const MAX_CHATS = 30;
+export const MAX_REQUEST_HISTORY = 30;
 export const DEFAULT_CHAT_TITLE = "New chat";
 const POLL_INTERVAL_MS = 30_000;
 
@@ -58,8 +60,12 @@ interface AppState {
   activeChatId: string | null;
   stats: SessionStats;
   lastIO: LastIO | null;
+  requestHistory: RequestHistoryEntry[];
+  selectedRequestId: string | null;
   health: HealthInfo | null;
   metrics: MetricsSnapshot | null;
+  /** Rolling window of metric snapshots (most recent last) for sparklines. */
+  metricsHistory: MetricsSnapshot[];
   status: ConnectionStatus;
 }
 
@@ -75,7 +81,9 @@ type Action =
   | { type: "clear-chat"; chatId: string }
   | { type: "record-stats"; input: StatsInput }
   | { type: "reset-stats" }
-  | { type: "last-io"; lastIO: LastIO | null }
+  | { type: "last-io"; lastIO: LastIO | null; entryId?: string; at?: string }
+  | { type: "select-request"; id: string | null }
+  | { type: "clear-history" }
   | { type: "health-ok"; health: HealthInfo }
   | { type: "poll-failed"; kind: "offline" | "error" }
   | { type: "metrics-ok"; metrics: MetricsSnapshot };
@@ -88,10 +96,16 @@ const INITIAL_STATE: AppState = {
   activeChatId: null,
   stats: EMPTY_STATS,
   lastIO: null,
+  requestHistory: [],
+  selectedRequestId: null,
   health: null,
   metrics: null,
+  metricsHistory: [],
   status: "checking",
 };
+
+/** How many /metrics samples the sparklines keep (30 s polls ≈ 12 minutes). */
+export const METRICS_HISTORY = 24;
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 
@@ -330,14 +344,36 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, stats: applyStats(state.stats, action.input) };
     case "reset-stats":
       return { ...state, stats: EMPTY_STATS };
-    case "last-io":
-      return { ...state, lastIO: action.lastIO };
+    case "last-io": {
+      if (!action.lastIO) return { ...state, lastIO: null };
+      const id = action.entryId ?? action.lastIO.evidence.requestId ?? `req-${state.requestHistory.length + 1}`;
+      const entry: RequestHistoryEntry = {
+        ...action.lastIO,
+        id,
+        at: action.at ?? new Date().toISOString(),
+      };
+      const deduped = state.requestHistory.filter((r) => r.id !== id);
+      return {
+        ...state,
+        lastIO: action.lastIO,
+        requestHistory: [entry, ...deduped].slice(0, MAX_REQUEST_HISTORY),
+        selectedRequestId: id,
+      };
+    }
+    case "select-request":
+      return { ...state, selectedRequestId: action.id };
+    case "clear-history":
+      return { ...state, requestHistory: [], selectedRequestId: null, lastIO: null };
     case "health-ok":
       return { ...state, health: action.health, status: "online" };
     case "poll-failed":
       return { ...state, status: action.kind };
     case "metrics-ok":
-      return { ...state, metrics: action.metrics };
+      return {
+        ...state,
+        metrics: action.metrics,
+        metricsHistory: [...state.metricsHistory, action.metrics].slice(-METRICS_HISTORY),
+      };
   }
 }
 
@@ -370,8 +406,14 @@ export interface AppStore {
   resetStats: () => void;
   lastIO: LastIO | null;
   setLastIO: (lastIO: LastIO | null) => void;
+  requestHistory: RequestHistoryEntry[];
+  selectedRequestId: string | null;
+  selectRequest: (id: string | null) => void;
+  clearHistory: () => void;
   health: HealthInfo | null;
   metrics: MetricsSnapshot | null;
+  /** Rolling window of metric snapshots, most recent last (sparkline source). */
+  metricsHistory: MetricsSnapshot[];
   status: ConnectionStatus;
   /** True once a poll has failed (offline badge surfaces this). */
   offline: boolean;
@@ -506,7 +548,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "reset-stats" });
   }, []);
   const setLastIO = useCallback((lastIO: LastIO | null) => {
-    dispatch({ type: "last-io", lastIO });
+    dispatch({
+      type: "last-io",
+      lastIO,
+      ...(lastIO ? { entryId: lastIO.evidence.requestId ?? newId("req"), at: new Date().toISOString() } : {}),
+    });
+  }, []);
+  const selectRequest = useCallback((id: string | null) => {
+    dispatch({ type: "select-request", id });
+  }, []);
+  const clearHistory = useCallback(() => {
+    dispatch({ type: "clear-history" });
   }, []);
   const refresh = useCallback(() => {
     pollRef.current?.();
@@ -538,8 +590,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resetStats,
       lastIO: state.lastIO,
       setLastIO,
+      requestHistory: state.requestHistory,
+      selectedRequestId: state.selectedRequestId,
+      selectRequest,
+      clearHistory,
       health: state.health,
       metrics: state.metrics,
+      metricsHistory: state.metricsHistory,
       status: state.status,
       offline: state.status === "offline" || state.status === "error",
       refresh,
@@ -558,6 +615,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       recordStats,
       resetStats,
       setLastIO,
+      selectRequest,
+      clearHistory,
       refresh,
     ],
   );

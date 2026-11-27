@@ -53,11 +53,55 @@ export const PROVIDERS: Record<string, ProviderInfo> = {
       "recursive/flint-v1.0:free",
     ],
   },
+  groq: {
+    label: "Groq",
+    adapter: "OpenAI-compatible Adapter",
+    endpoint: "https://api.groq.com/openai/v1",
+    models: [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b",
+      "qwen/qwen3.8-27b",
+      "allam-2-7b",
+    ],
+  },
   opencode: {
-    label: "OpenCode Go",
+    label: "OpenCode Go / Zen",
     adapter: "OpenAI-compatible Adapter",
     endpoint: "https://opencode.ai/inference/go/openai/v1",
-    models: ["deepseek-v4.1-flash", "deepseek-v4-pro"],
+    // OpenCode Go & Zen free-tier models (zero-cost `-free` / `big-pickle` plus Go models).
+    models: [
+      "big-pickle",
+      "deepseek-v4.1-flash-free",
+      "mimo-v2.6-flash-free",
+      "beam-free",
+      "flint-40b-free",
+      "hy4-flash-free",
+      "iceman-free",
+      "jev-1.13-free",
+      "nemotron-3.5-lightning-free",
+      "nemotron-3.5-super-vl-free",
+      "deepseek-v4.1-flash",
+      "deepseek-v4-pro",
+      "glm-5.2",
+      "glm-5.3",
+      "glm-5.3-flash",
+      "grok-4.7",
+      "kimi-k2.7-code",
+      "kimi-k3",
+      "kimi-k3.1-pro",
+      "mimo-v2.6-flash",
+      "mimo-v2.6-pro",
+      "minimax-m3",
+      "minimax-m3.1-flash",
+      "longcat-2.0",
+      "longcat-2.5-free",
+      "step-5-preview",
+      "qwen3.7-plus",
+      "qwen3.8-flash",
+      "qwen3.8-max",
+      "qwen4-max",
+      "iceman-contributor-free",
+    ],
   },
   custom: {
     label: "Custom",
@@ -81,13 +125,17 @@ export const PROVIDER_ORDER = [
   "openai",
   "anthropic",
   "openrouter",
+  "groq",
   "opencode",
   "custom",
 ] as const;
 
-/** Free OpenRouter tier: `:free` suffixed ids route to OpenRouter and bill $0. */
+const GROQ_FREE_SET = new Set(["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b", "allam-2-7b"]);
+
+/** Free models: OpenRouter `:free`, OpenCode Zen `-free` / `big-pickle`, and Groq hosted free-tier models. */
 export function isFreeModel(model: string): boolean {
-  return model.endsWith(":free");
+  const m = model.toLowerCase();
+  return m.endsWith(":free") || m.endsWith("-free") || m === "big-pickle" || GROQ_FREE_SET.has(m);
 }
 
 /**
@@ -102,7 +150,8 @@ export function providerForModel(model: string, fallback = "google"): string {
   if (m.startsWith("gemini-")) return "google";
   if (m.startsWith("llama") || m.startsWith("nomic")) return "custom";
   if (m.startsWith("openrouter/") || m.endsWith(":free")) return "openrouter";
-  if (m.startsWith("deepseek-") || m.startsWith("opencode/")) return "opencode";
+  if (m.startsWith("groq/") || GROQ_FREE_SET.has(m)) return "groq";
+  if (m.startsWith("deepseek-") || m.startsWith("opencode/") || m === "big-pickle" || m.endsWith("-free")) return "opencode";
   return fallback;
 }
 
@@ -116,6 +165,7 @@ export function catalogProviderId(providerId: string | null | undefined): string
     case "openai":
     case "anthropic":
     case "openrouter":
+    case "groq":
     case "opencode":
     case "mock":
       return providerId;
@@ -165,6 +215,10 @@ export function providerPillLabel(provider: string): string {
       return "Anthropic · Claude";
     case "openrouter":
       return "OpenRouter";
+    case "groq":
+      return "Groq";
+    case "opencode":
+      return "OpenCode Go / Zen";
     case "mock":
       return "Mock";
     case "custom":

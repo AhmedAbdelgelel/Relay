@@ -86,3 +86,21 @@ describe("numeric config parsing", () => {
   });
 });
 
+
+describe("embedding cache config", () => {
+  it("defaults to 512 entries when unset or blank", () => {
+    expect(load({}).embeddingCacheEntries).toBe(512);
+    expect(load({ EMBEDDING_CACHE_ENTRIES: "   " }).embeddingCacheEntries).toBe(512);
+  });
+
+  it("accepts 0 (disable) and positive integers", () => {
+    expect(load({ EMBEDDING_CACHE_ENTRIES: "0" }).embeddingCacheEntries).toBe(0);
+    expect(load({ EMBEDDING_CACHE_ENTRIES: "2048" }).embeddingCacheEntries).toBe(2048);
+    expect(load({ EMBEDDING_CACHE_ENTRIES: " 32 " }).embeddingCacheEntries).toBe(32);
+  });
+
+  it("rejects negative and fractional values with the key name", () => {
+    expect(() => load({ EMBEDDING_CACHE_ENTRIES: "-1" })).toThrow(/^EMBEDDING_CACHE_ENTRIES must be a non-negative number; got "-1"$/);
+    expect(() => load({ EMBEDDING_CACHE_ENTRIES: "2.5" })).toThrow(/^EMBEDDING_CACHE_ENTRIES must be a non-negative integer; got "2\.5"$/);
+  });
+});

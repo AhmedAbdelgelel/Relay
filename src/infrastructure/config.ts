@@ -1,5 +1,5 @@
 
-export const PROVIDER_NAMES = ["mock", "gemini", "ollama", "openai", "anthropic", "openrouter", "opencode"] as const;
+export const PROVIDER_NAMES = ["mock", "gemini", "ollama", "openai", "anthropic", "openrouter", "opencode", "groq"] as const;
 
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
@@ -33,18 +33,33 @@ export interface GatewayConfig {
   openRouterBaseUrl: string;
   openRouterModel: string;
   /**
-   * OpenCode Go (OpenAI-compatible inference).
+   * OpenCode Go / Zen (OpenAI-compatible inference).
    * Optional so externally-built GatewayConfig literals stay valid; the
    * factory treats undefined/empty as "not configured".
    */
   openCodeApiKey?: string;
   openCodeBaseUrl?: string;
   openCodeModel?: string;
+  openCodeZenBaseUrl?: string;
+  /** Groq (OpenAI-compatible fast LPU inference, generous free tier). */
+  groqApiKey?: string;
+  groqBaseUrl?: string;
+  groqModel?: string;
+  /** Optional ordered fallback provider list (e.g. ["groq", "opencode"]). */
+  fallbackProviders?: string[];
+  /** Answer-critical lexical & history guard for semantic cache hits (default true). */
+  semanticLexicalGuard?: boolean;
   redisUrl: string;
   cacheTtlSec: number;
   cacheEnabled: boolean;
   embeddingProvider: EmbeddingProviderName;
   embeddingModel: string;
+  /**
+   * Bounded LRU size for the embedding cache in front of the semantic layer.
+   * 0 disables the wrapper; undefined is treated as the default 512 so
+   * externally-built GatewayConfig literals stay valid.
+   */
+  embeddingCacheEntries?: number;
   semanticEnabled: boolean;
   semanticThreshold: number;
   semanticTopK: number;
@@ -62,6 +77,10 @@ export interface GatewayConfig {
    * false (see providerUrlPolicy() in src/api/routes/baseUrl.ts).
    */
   allowPrivateProviderUrls?: boolean;
+  /** CORS origin for `/health`, `/metrics`, `/providers`, `/v1/chat/completions`. Default "*". */
+  corsOrigin?: string;
+  /** Per-IP per-minute limit on `POST /v1/register` (`0` disables). Default 60. */
+  registerRateLimitPerMin?: number;
 }
 
 function str(env: NodeJS.ProcessEnv, name: string, fallback = ""): string {
@@ -108,6 +127,14 @@ function nonNegative(env: NodeJS.ProcessEnv, name: string, fallback: number): nu
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) {
     throw new Error(`${name} must be a non-negative number; got "${raw}"`);
+  }
+  return n;
+}
+
+function nonNegativeInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const n = nonNegative(env, name, fallback);
+  if (!Number.isInteger(n)) {
+    throw new Error(`${name} must be a non-negative integer; got "${env[name]}"`);
   }
   return n;
 }
@@ -173,20 +200,32 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     openCodeApiKey: str(env, "OPENCODE_API_KEY"),
     openCodeBaseUrl: str(env, "OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1"),
     openCodeModel: str(env, "OPENCODE_MODEL", "deepseek-v4.1-flash"),
+    openCodeZenBaseUrl: str(env, "OPENCODE_ZEN_BASE_URL", "https://opencode.ai/zen/v1"),
+    groqApiKey: str(env, "GROQ_API_KEY"),
+    groqBaseUrl: str(env, "GROQ_BASE_URL", "https://api.groq.com/openai/v1"),
+    groqModel: str(env, "GROQ_MODEL", "openai/gpt-oss-120b"),
+    fallbackProviders: str(env, "FALLBACK_PROVIDERS")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s !== ""),
     redisUrl: str(env, "REDIS_URL"),
     cacheTtlSec: num(env, "CACHE_TTL_S", 3600),
     cacheEnabled: bool(env, "CACHE_ENABLED", true),
     embeddingProvider,
     embeddingModel: str(env, "EMBEDDING_MODEL"),
+    embeddingCacheEntries: nonNegativeInt(env, "EMBEDDING_CACHE_ENTRIES", 512),
     semanticEnabled: bool(env, "SEMANTIC_ENABLED", true),
     semanticThreshold: frac(env, "SEMANTIC_THRESHOLD", 0.95),
     semanticTopK: positiveInt(env, "SEMANTIC_TOP_K", 3),
     semanticTtlSec: num(env, "SEMANTIC_TTL_S", 3600),
+    semanticLexicalGuard: bool(env, "SEMANTIC_LEXICAL_GUARD", true),
     semanticStore,
     databaseUrl,
     savedUsdPer1kTokens: nonNegative(env, "SAVED_USD_PER_1K_TOKENS", 0),
     gatewayApiKeys: seedApiKeys(str(env, "GATEWAY_API_KEYS")),
     credEncKey,
     allowPrivateProviderUrls: bool(env, "ALLOW_PRIVATE_PROVIDER_URLS", false),
+    corsOrigin: str(env, "CORS_ORIGIN", "*"),
+    registerRateLimitPerMin: nonNegativeInt(env, "REGISTER_RATE_LIMIT_PER_MIN", 60),
   };
 }

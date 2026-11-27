@@ -5,6 +5,7 @@ export interface BuildPayloadForm {
   model: string;
   system?: string | null;
   user: string;
+  history?: ChatPayloadMessage[];
   /** Sampling is intentionally not surfaced in the simple composer: absent
    *  fields are normalized by the gateway (temperature ?? 1.0, no max_tokens). */
   temperature?: number;
@@ -17,6 +18,11 @@ export function buildPayload(form: BuildPayloadForm): ChatPayload {
   const messages: ChatPayloadMessage[] = [];
   if (form.system && String(form.system).trim()) {
     messages.push({ role: "system", content: String(form.system).trim() });
+  }
+  if (form.history?.length) {
+    for (const m of form.history) {
+      if (m.content.trim()) messages.push({ role: m.role, content: m.content });
+    }
   }
   messages.push({ role: "user", content: form.user });
   const payload: ChatPayload = {

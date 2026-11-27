@@ -12,10 +12,8 @@
 
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
+import { Field, Input } from "@/components/ui";
 import { useAppStore } from "@/lib/store";
-
-const inputClasses =
-  "h-8 w-full rounded-control border border-line bg-canvas px-2 text-[12px] text-ink placeholder:text-placeholder";
 
 export function ConnectionFields() {
   const { connection, setConnection } = useAppStore();
@@ -39,12 +37,9 @@ export function ConnectionFields() {
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2">
-      <div className="min-w-0">
-        <label htmlFor="pg-api-base" className="text-[11px] text-ink-3">
-          Gateway URL
-        </label>
-        <input
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <Field label="Gateway URL" htmlFor="pg-api-base">
+        <Input
           id="pg-api-base"
           type="text"
           value={baseUrl}
@@ -54,14 +49,10 @@ export function ConnectionFields() {
           placeholder="same origin (leave empty)"
           autoComplete="off"
           spellCheck={false}
-          className={inputClasses}
         />
-      </div>
-      <div className="min-w-0">
-        <label htmlFor="pg-api-key" className="text-[11px] text-ink-3">
-          API key
-        </label>
-        <input
+      </Field>
+      <Field label="API key" htmlFor="pg-api-key">
+        <Input
           id="pg-api-key"
           type="password"
           value={apiKey}
@@ -71,12 +62,11 @@ export function ConnectionFields() {
           placeholder="optional — Bearer lg_…"
           autoComplete="off"
           spellCheck={false}
-          className={inputClasses}
         />
-      </div>
-      <p className="col-span-2 text-[11px] leading-4 text-ink-3">
-        No key? Requests use the anonymous try-out lane — works out of the box, but always
-        bypasses the cache. Paste a registered lg_… key to unlock caching.
+      </Field>
+      <p className="text-[11px] leading-4 text-ink-3 sm:col-span-2">
+        No key? Requests use the anonymous try-out lane — works out of the box, but always bypasses
+        the cache. Paste a registered lg_… key to unlock caching.
       </p>
     </div>
   );

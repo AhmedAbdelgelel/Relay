@@ -13,6 +13,8 @@ export interface MetricsSnapshot {
   semantic_hits: number;
   semantic_misses: number;
   semantic_errors: number;
+  semantic_guard_rejects: number;
+  exact_cache_bypasses: number;
   fallback_count: number;
   breaker_open: number;
   tokens_in: number;
@@ -32,6 +34,8 @@ export interface MetricsSnapshot {
   avg_provider_ms: number;
   hit_rate: number;
   provider_calls_avoided: number;
+  total_calls_avoided: number;
+  semantic_guard_reasons: Record<string, number>;
 }
 
 export interface TenantUsageSnapshot {
@@ -70,6 +74,8 @@ export type CounterName =
   | "semantic_hits"
   | "semantic_misses"
   | "semantic_errors"
+  | "semantic_guard_rejects"
+  | "exact_cache_bypasses"
   | "fallback_count"
   | "breaker_open"
   | "tokens_in"
@@ -96,6 +102,8 @@ export class GatewayMetrics {
     semantic_hits: 0,
     semantic_misses: 0,
     semantic_errors: 0,
+    semantic_guard_rejects: 0,
+    exact_cache_bypasses: 0,
     fallback_count: 0,
     breaker_open: 0,
     tokens_in: 0,
@@ -113,9 +121,15 @@ export class GatewayMetrics {
   private semanticScoreTotal = 0;
   private semanticScored = 0;
   private readonly tenants = new Map<string, TenantUsage>();
+  private readonly guardReasons = new Map<string, number>();
 
   inc(name: CounterName, by = 1): void {
     this.c[name] += by;
+  }
+
+  observeSemanticGuardReject(reason: string): void {
+    this.c.semantic_guard_rejects++;
+    this.guardReasons.set(reason, (this.guardReasons.get(reason) ?? 0) + 1);
   }
 
   observeCacheLookup(ms: number): void {
@@ -217,6 +231,8 @@ export class GatewayMetrics {
         this.c.provider_requests > 0 ? this.providerLatencyTotal / this.c.provider_requests : 0,
       hit_rate: denom > 0 ? hits / denom : 0,
       provider_calls_avoided: hits + this.c.singleflight_coalesced,
+      total_calls_avoided: hits + this.c.semantic_hits + this.c.singleflight_coalesced,
+      semantic_guard_reasons: Object.fromEntries(this.guardReasons.entries()),
     };
   }
 
@@ -228,6 +244,7 @@ export class GatewayMetrics {
     this.semanticScoreTotal = 0;
     this.semanticScored = 0;
     this.tenants.clear();
+    this.guardReasons.clear();
   }
 }
 

@@ -20,9 +20,9 @@ const HEALTH = {
 
 const METRICS: MetricsSnapshot = { ...EMPTY_METRICS, exact_hits: 3, exact_misses: 1 };
 
-/** The StatCard root containing the label (label div → sibling value div). */
+/** The StatCard root containing the label (stable data-stat-card marker). */
 function cardFor(label: string): HTMLElement {
-  const card = screen.getByText(label).parentElement;
+  const card = screen.getByText(label).closest<HTMLElement>("[data-stat-card]");
   if (!card) throw new Error(`StatCard not found for label: ${label}`);
   return card;
 }

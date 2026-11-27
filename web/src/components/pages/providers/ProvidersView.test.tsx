@@ -55,11 +55,12 @@ describe("ProvidersView", () => {
 
     expect(await screen.findByText("live · 1/2 configured · default openai")).toBeVisible();
 
-    // Each card shows the status twice: the pill plus the "status" row.
-    expect(within(providerCard("openai")).getAllByText("Connected")).toHaveLength(2);
-    expect(within(providerCard("anthropic")).getAllByText("Not configured")).toHaveLength(2);
-    expect(screen.getAllByText("Connected")).toHaveLength(2);
-    expect(screen.getAllByText("Not configured")).toHaveLength(2);
+    // Each card now shows its status exactly once (dot + label); the
+    // redesign removed the "status" row that repeated the same string.
+    expect(within(providerCard("openai")).getAllByText("Connected")).toHaveLength(1);
+    expect(within(providerCard("anthropic")).getAllByText("Not configured")).toHaveLength(1);
+    expect(screen.getAllByText("Connected")).toHaveLength(1);
+    expect(screen.getAllByText("Not configured")).toHaveLength(1);
   });
 });
 
@@ -203,5 +204,22 @@ describe("ProvidersView connect a provider", () => {
         (entry) => entry[1]?.method === "POST" && String(entry[0]).endsWith("/v1/connections"),
       ),
     ).toBe(false);
+  });
+
+  it("renders circuit breaker badges from provider health", async () => {
+    const withHealth: ProviderStatus[] = [
+      { ...PROVIDERS[0]!, health: { state: "closed", failures: 0, cooldownRemainingMs: 0 } },
+      { ...PROVIDERS[1]!, health: { state: "open", failures: 3, cooldownRemainingMs: 12000 } },
+    ];
+    installFetch([["/providers", () => jsonResponse(withHealth)]]);
+
+    render(
+      <AppProvider>
+        <ProvidersView />
+      </AppProvider>,
+    );
+
+    expect(await screen.findByText("breaker closed")).toBeVisible();
+    expect(screen.getByText("breaker open (12s)")).toBeVisible();
   });
 });

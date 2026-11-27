@@ -7,6 +7,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsView } from "@/components/pages/settings/SettingsView";
+import { ToastProvider } from "@/components/ui";
 import { AppProvider } from "@/lib/store";
 import type { HealthInfo } from "@/lib/types";
 import { installFetch, jsonResponse } from "@/test/helpers";
@@ -31,7 +32,11 @@ const HEALTH: HealthInfo = {
 function renderSettings() {
   render(
     <AppProvider>
-      <SettingsView />
+      {/* The app shell mounts ToastProvider once; the Settings "Test
+          connection" button reports through useToast. */}
+      <ToastProvider>
+        <SettingsView />
+      </ToastProvider>
     </AppProvider>,
   );
 }
@@ -65,6 +70,16 @@ describe("SettingsView", () => {
     expect(
       screen.getByText("No exchange captured yet — send one from the Playground and it lands here."),
     ).toBeVisible();
+  });
+
+  it("reports a successful connection test with a toast", async () => {
+    renderSettings();
+
+    // The button re-polls through the shared store; the /health fixture puts the
+    // gateway online, so the toast reports success.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByText("Gateway reachable — /health answered.")).toBeVisible();
   });
 
   it("renders the live cache configuration from /health", async () => {

@@ -14,7 +14,10 @@
     "eval:real": "tsx scripts/eval/realEmbeddings.ts",
     "bench": "tsx scripts/bench/cache.ts",
     "bench:perf": "tsx scripts/bench/perf.ts",
-    "bench:large-context": "tsx scripts/bench/large-context.ts"
+    "bench:large-context": "tsx scripts/bench/large-context.ts",
+    "bench:live-cache": "tsx scripts/bench/live-cache.ts",
+    "bench:live-sessions": "tsx scripts/bench/live-sessions.ts",
+    "test:live:cache": "tsx scripts/bench/live-cache.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.1",

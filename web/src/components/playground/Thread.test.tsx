@@ -182,7 +182,15 @@ describe("Thinking / Generating animation states", () => {
 
   it("switches to an animated Generating row while streaming (simple mode keeps only the label)", () => {
     renderThreadState({
-      live: { messageId: "m2", who: "OpenRouter", model: "cohere/north-mini-code:free", chunks: 3, elapsedMs: 1200 },
+      live: {
+        messageId: "m2",
+        who: "OpenRouter",
+        model: "cohere/north-mini-code:free",
+        chunks: 3,
+        elapsedMs: 1200,
+        reasoning: "",
+        reasoningMs: null,
+      },
       detailed: false,
     });
 
@@ -194,7 +202,15 @@ describe("Thinking / Generating animation states", () => {
 
   it("appends chunk / elapsed / ≈token stats to the Generating row in Advanced mode", () => {
     renderThreadState({
-      live: { messageId: "m2", who: "OpenRouter", model: "cohere/north-mini-code:free", chunks: 3, elapsedMs: 1200 },
+      live: {
+        messageId: "m2",
+        who: "OpenRouter",
+        model: "cohere/north-mini-code:free",
+        chunks: 3,
+        elapsedMs: 1200,
+        reasoning: "",
+        reasoningMs: null,
+      },
       detailed: true,
     });
 

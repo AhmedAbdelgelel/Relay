@@ -17,6 +17,8 @@ import { DEFAULTS } from "./catalog";
 export interface PlaygroundDraft {
   model: string;
   stream: boolean;
+  multiTurn: boolean;
+  bypassCache: boolean;
   system: string;
   user: string;
 }
@@ -24,6 +26,8 @@ export interface PlaygroundDraft {
 const DRAFT: PlaygroundDraft = {
   model: DEFAULTS.model,
   stream: DEFAULTS.stream,
+  multiTurn: false,
+  bypassCache: false,
   system: "",
   user: "",
 };

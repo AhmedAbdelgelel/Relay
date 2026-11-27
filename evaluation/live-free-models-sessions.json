@@ -1,0 +1,347 @@
+{
+  "generatedAt": "2026-11-27T20:38:49.927Z",
+  "threshold": 0.9,
+  "lexicalGuard": true,
+  "discoveredCount": 15,
+  "readyCount": 4,
+  "probes": [
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "contextWindow": 131072,
+      "status": "ready",
+      "probeLatencyMs": 242.8
+    },
+    {
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "contextWindow": 131072,
+      "status": "ready",
+      "probeLatencyMs": 238
+    },
+    {
+      "provider": "groq",
+      "model": "allam-2-7b",
+      "contextWindow": 4096,
+      "status": "ready",
+      "probeLatencyMs": 312.8
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "contextWindow": 131072,
+      "status": "ready",
+      "probeLatencyMs": 389.3
+    },
+    {
+      "provider": "opencode",
+      "model": "big-pickle",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 11148.2,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "deepseek-v4.1-flash-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10855.7,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "mimo-v2.6-flash-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 11060.1,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "beam-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 11023.4,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "flint-40b-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 11074.5,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "hy4-flash-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 11146,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "iceman-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10786.3,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "jev-1.13-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10684.8,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "nemotron-3.5-lightning-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10705.1,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "nemotron-3.5-super-vl-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10710.9,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    },
+    {
+      "provider": "opencode",
+      "model": "seaglass-alpha-free",
+      "contextWindow": 65536,
+      "status": "unavailable",
+      "probeLatencyMs": 10766.4,
+      "reason": "HTTP 429: opencode rate limited. {\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go\"}}"
+    }
+  ],
+  "reports": [
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-120b",
+      "contextWindow": 131072,
+      "warnings": [],
+      "short": {
+        "coldMs": 732.1,
+        "exactHitMs": 16.7,
+        "exactHitCache": "HIT",
+        "semanticProbeMs": 665.8,
+        "semanticProbeCache": "MISS",
+        "semanticSimilarity": null,
+        "guardMissCache": "MISS",
+        "guardReason": "numeric-mismatch",
+        "coalescedCount": 4,
+        "coalescedWallMs": 833.3
+      },
+      "mid": {
+        "turns": 6,
+        "turnLatenciesMs": [
+          749.7,
+          583,
+          604.2,
+          1010,
+          616.5,
+          740.5
+        ],
+        "exactHitMs": 10,
+        "exactHitCache": "HIT",
+        "sameHistorySemanticCache": "MISS",
+        "sameHistorySemanticMs": 675.8,
+        "diffHistoryCache": "MISS",
+        "diffHistoryGuardReason": "history-fingerprint-mismatch",
+        "switchedToProvider": "groq",
+        "switchedToModel": "qwen/qwen3.8-27b",
+        "switchStatus": 200,
+        "switchLatencyMs": 352.1
+      },
+      "long": {
+        "turns": 8,
+        "payloadBytes": 10710,
+        "coldMissMs": 1312,
+        "exactHitP50Ms": 14.5,
+        "exactHitP95Ms": 17.1,
+        "speedupVsCold": 90.5,
+        "boundedSemanticMs": 10877.7,
+        "boundedSemanticCache": null,
+        "failoverStatus": 500,
+        "failoverFrom": null,
+        "failoverTo": null,
+        "failoverModel": null,
+        "failoverMs": 3.4
+      }
+    },
+    {
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "contextWindow": 131072,
+      "warnings": [],
+      "short": {
+        "coldMs": 188.6,
+        "exactHitMs": 2.5,
+        "exactHitCache": "HIT",
+        "semanticProbeMs": 1407,
+        "semanticProbeCache": "MISS",
+        "semanticSimilarity": null,
+        "guardMissCache": "MISS",
+        "guardReason": "numeric-mismatch",
+        "coalescedCount": 4,
+        "coalescedWallMs": 853.5
+      },
+      "mid": {
+        "turns": 6,
+        "turnLatenciesMs": [
+          438.9,
+          442.4,
+          336,
+          302.6,
+          4483.9,
+          273.9
+        ],
+        "exactHitMs": 4.8,
+        "exactHitCache": "HIT",
+        "sameHistorySemanticCache": "MISS",
+        "sameHistorySemanticMs": 642.1,
+        "diffHistoryCache": "MISS",
+        "diffHistoryGuardReason": "history-fingerprint-mismatch",
+        "switchedToProvider": "groq",
+        "switchedToModel": "openai/gpt-oss-120b",
+        "switchStatus": 200,
+        "switchLatencyMs": 381.3
+      },
+      "long": {
+        "turns": 8,
+        "payloadBytes": 10464,
+        "coldMissMs": 797.2,
+        "exactHitP50Ms": 14.6,
+        "exactHitP95Ms": 19.4,
+        "speedupVsCold": 54.6,
+        "boundedSemanticMs": 10924.4,
+        "boundedSemanticCache": null,
+        "failoverStatus": 500,
+        "failoverFrom": null,
+        "failoverTo": null,
+        "failoverModel": null,
+        "failoverMs": 16.4
+      }
+    },
+    {
+      "provider": "groq",
+      "model": "allam-2-7b",
+      "contextWindow": 4096,
+      "warnings": [],
+      "short": {
+        "coldMs": 242.6,
+        "exactHitMs": 5.3,
+        "exactHitCache": "HIT",
+        "semanticProbeMs": 45.8,
+        "semanticProbeCache": "SEMANTIC_HIT",
+        "semanticSimilarity": 0.9099,
+        "guardMissCache": "MISS",
+        "guardReason": "numeric-mismatch",
+        "coalescedCount": 4,
+        "coalescedWallMs": 276.3
+      },
+      "mid": {
+        "turns": 6,
+        "turnLatenciesMs": [
+          263.2,
+          301.4,
+          307.4,
+          315.3,
+          265.5,
+          322.9
+        ],
+        "exactHitMs": 13.5,
+        "exactHitCache": "HIT",
+        "sameHistorySemanticCache": "MISS",
+        "sameHistorySemanticMs": 318.1,
+        "diffHistoryCache": "MISS",
+        "diffHistoryGuardReason": "history-fingerprint-mismatch",
+        "switchedToProvider": "groq",
+        "switchedToModel": "openai/gpt-oss-120b",
+        "switchStatus": 200,
+        "switchLatencyMs": 485
+      },
+      "long": {
+        "turns": 6,
+        "payloadBytes": 4536,
+        "coldMissMs": 647.4,
+        "exactHitP50Ms": 6.8,
+        "exactHitP95Ms": 7.7,
+        "speedupVsCold": 95.2,
+        "boundedSemanticMs": 11348.7,
+        "boundedSemanticCache": null,
+        "failoverStatus": 500,
+        "failoverFrom": null,
+        "failoverTo": null,
+        "failoverModel": null,
+        "failoverMs": 6.1
+      }
+    },
+    {
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "contextWindow": 131072,
+      "warnings": [
+        "long-cold status=429: groq rate limited. {\"error\":{\"message\":\"Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01m8cmgcy1e0mvjw9gwjv4f7x1` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Used 4280, Requested 3866. Please try again in 1.095s. Need more tokens? Upgrade to Dev Tier today at https://conso"
+      ],
+      "short": {
+        "coldMs": 514.6,
+        "exactHitMs": 17.2,
+        "exactHitCache": "HIT",
+        "semanticProbeMs": 520,
+        "semanticProbeCache": "MISS",
+        "semanticSimilarity": null,
+        "guardMissCache": "MISS",
+        "guardReason": null,
+        "coalescedCount": 4,
+        "coalescedWallMs": 467
+      },
+      "mid": {
+        "turns": 6,
+        "turnLatenciesMs": [
+          369,
+          465.2,
+          760.6,
+          806.7,
+          978.2,
+          995.2
+        ],
+        "exactHitMs": 915.3,
+        "exactHitCache": "MISS",
+        "sameHistorySemanticCache": "MISS",
+        "sameHistorySemanticMs": 472.4,
+        "diffHistoryCache": "MISS",
+        "diffHistoryGuardReason": null,
+        "switchedToProvider": "groq",
+        "switchedToModel": "openai/gpt-oss-120b",
+        "switchStatus": 200,
+        "switchLatencyMs": 552
+      }
+    }
+  ],
+  "gatewayMetrics": {
+    "requestsTotal": 128,
+    "exactHits": 37,
+    "semanticHits": 1,
+    "semanticGuardRejects": 11,
+    "semanticGuardReasons": {
+      "numeric-mismatch": 5,
+      "history-fingerprint-mismatch": 3,
+      "max-tokens-mismatch": 2,
+      "system-fingerprint-mismatch": 1
+    },
+    "coalescedRequests": 16,
+    "fallbackCount": 0,
+    "providerRequests": 74,
+    "embedCacheHits": 30,
+    "embedCacheMisses": 35
+  }
+}

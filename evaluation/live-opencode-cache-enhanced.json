@@ -1,0 +1,1056 @@
+{
+  "tool": "live-opencode-cache",
+  "label": "enhanced",
+  "quick": false,
+  "generated_at": "2026-11-17T12:37:03.560Z",
+  "provider": {
+    "name": "opencode",
+    "base_url": "https://opencode.ai/inference/go/openai/v1",
+    "model": "deepseek-v4.1-flash"
+  },
+  "environment": {
+    "node": "v22.23.2",
+    "platform": "win32",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) i7-9700 CPU @ 3.00GHz",
+    "cpu_count": 8,
+    "total_mem_mb": 8134
+  },
+  "config": {
+    "semantic_threshold": 0.95,
+    "semantic_top_k": 3,
+    "embedding_provider": "local",
+    "embedding_cache_entries": 512,
+    "exact_cache_backends": [
+      "memory",
+      "redis"
+    ],
+    "redis_url": "redis://127.0.0.1:6379/15",
+    "hit_seq": 100,
+    "hit_concurrency": 300,
+    "layer_hits": 1000,
+    "single_flight_concurrency": 25
+  },
+  "scenarios": [
+    {
+      "name": "S1 exact cache",
+      "description": "One real MISS, then 100 sequential + 300 concurrent exact HITs; canonical whitespace; temperature identity.",
+      "rows": [
+        {
+          "label": "exact MISS (real provider)",
+          "n": 1,
+          "p50": 6055,
+          "p95": 6055,
+          "p99": 6055,
+          "max": 6055,
+          "avg": 6055,
+          "note": "1 call"
+        },
+        {
+          "label": "exact HIT sequential",
+          "n": 100,
+          "p50": 15.4,
+          "p95": 16.3,
+          "p99": 16.7,
+          "max": 17.1,
+          "avg": 13.9,
+          "note": "0 wrong"
+        },
+        {
+          "label": "exact HIT concurrent (50)",
+          "n": 300,
+          "p50": 41.3,
+          "p95": 65.5,
+          "p99": 72.3,
+          "max": 73.8,
+          "avg": 45.1,
+          "note": "0 wrong"
+        },
+        {
+          "label": "temperature drift MISS/HIT",
+          "n": 2,
+          "p50": 1,
+          "p95": 4415.1,
+          "p99": 4415.1,
+          "max": 4415.1,
+          "avg": 2208,
+          "note": "MISS/MISS/HIT"
+        }
+      ],
+      "provider_calls": 3,
+      "notes": [
+        "speedup MISS/HIT p50 = 394x"
+      ]
+    },
+    {
+      "name": "S2 semantic cache + policy",
+      "description": "Seed one row, serve case/space variant from L2, then enforce threshold/temperature/max_tokens/system/tenant/top_p/stop policy gates.",
+      "rows": [
+        {
+          "label": "semantic seed MISS",
+          "n": 1,
+          "p50": 4636.1,
+          "p95": 4636.1,
+          "p99": 4636.1,
+          "max": 4636.1,
+          "avg": 4636.1,
+          "note": "1 call"
+        },
+        {
+          "label": "semantic HIT first",
+          "n": 1,
+          "p50": 24.4,
+          "p95": 24.4,
+          "p99": 24.4,
+          "max": 24.4,
+          "avg": 24.4,
+          "note": "sim 1.0000"
+        },
+        {
+          "label": "semantic HIT sequential",
+          "n": 100,
+          "p50": 15.5,
+          "p95": 16.5,
+          "p99": 16.6,
+          "max": 16.6,
+          "avg": 13.7,
+          "note": "0 wrong"
+        },
+        {
+          "label": "semantic HIT concurrent (20)",
+          "n": 200,
+          "p50": 17.2,
+          "p95": 25.5,
+          "p99": 26.9,
+          "max": 28.2,
+          "avg": 18.4,
+          "note": "0 wrong"
+        },
+        {
+          "label": "near-duplicate MISS",
+          "n": 1,
+          "p50": 4782.1,
+          "p95": 4782.1,
+          "p99": 4782.1,
+          "max": 4782.1,
+          "avg": 4782.1,
+          "note": "sim null"
+        },
+        {
+          "label": "policy drift MISSes",
+          "n": 4,
+          "p50": 3942.6,
+          "p95": 5901.4,
+          "p99": 5901.4,
+          "max": 5901.4,
+          "avg": 4505.2,
+          "note": "4 calls"
+        }
+      ],
+      "provider_calls": 10,
+      "notes": [
+        "semantic hit speedup vs seed p50 = 299x"
+      ]
+    },
+    {
+      "name": "S3 single-flight",
+      "description": "25 concurrent identical misses; one upstream call, waiters share the result.",
+      "rows": [
+        {
+          "label": "single-flight burst",
+          "n": 25,
+          "p50": 4371.1,
+          "p95": 4372.5,
+          "p99": 4372.6,
+          "max": 4372.6,
+          "avg": 4371.2,
+          "note": "wall 4375 ms"
+        },
+        {
+          "label": "post-burst exact HIT",
+          "n": 1,
+          "p50": 2.8,
+          "p95": 2.8,
+          "p99": 2.8,
+          "max": 2.8,
+          "avg": 2.8,
+          "note": "HIT"
+        }
+      ],
+      "provider_calls": 1,
+      "notes": [
+        "saved 24 duplicate provider calls"
+      ]
+    },
+    {
+      "name": "S5 exact cache layers (memory vs Redis)",
+      "description": "1000 exact HITs per backend at concurrency 50, plus 5000 direct cache.get calls.",
+      "rows": [
+        {
+          "label": "memory exact HIT",
+          "n": 1000,
+          "p50": 38.7,
+          "p95": 52.5,
+          "p99": 58.3,
+          "max": 64.5,
+          "avg": 39.2,
+          "note": "throughput 1261 rps"
+        },
+        {
+          "label": "Redis exact HIT",
+          "n": 1000,
+          "p50": 35.3,
+          "p95": 51.1,
+          "p99": 59.9,
+          "max": 62.6,
+          "avg": 35.9,
+          "note": "throughput 1384 rps"
+        },
+        {
+          "label": "memory direct get",
+          "n": 5000,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0.1,
+          "avg": 0,
+          "note": "in-process, no HTTP"
+        },
+        {
+          "label": "Redis direct get",
+          "n": 5000,
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.2,
+          "max": 3.6,
+          "avg": 0.1,
+          "note": "in-process, loopback Redis"
+        }
+      ],
+      "provider_calls": 2,
+      "notes": [
+        "Redis direct get adds 92.9 us vs 0.4 us for memory"
+      ]
+    },
+    {
+      "name": "S6 large-context exact cache",
+      "description": "8 KB and 64 KB prompts: one real MISS each, then 50 exact HITs per size.",
+      "rows": [
+        {
+          "label": "8KB exact HIT",
+          "n": 50,
+          "p50": 30.1,
+          "p95": 73.2,
+          "p99": 88.1,
+          "max": 88.1,
+          "avg": 31.6,
+          "note": "body 8386 B"
+        },
+        {
+          "label": "64KB exact HIT",
+          "n": 50,
+          "p50": 19,
+          "p95": 24.8,
+          "p99": 25.2,
+          "max": 25.2,
+          "avg": 20,
+          "note": "body 65720 B"
+        }
+      ],
+      "provider_calls": 2,
+      "notes": [
+        "hit p50 stays flat while the request body grows; cache work does not scale with prompt size"
+      ]
+    },
+    {
+      "name": "S7 TTL expiry",
+      "description": "Both layers configured with a 2 s TTL; verify serve -> expire -> re-admit.",
+      "rows": [
+        {
+          "label": "exact seed / hit / expired / hit",
+          "n": 4,
+          "p50": 10.2,
+          "p95": 4344.6,
+          "p99": 4344.6,
+          "max": 4344.6,
+          "avg": 2125.7,
+          "note": "MISS -> HIT -> MISS -> HIT"
+        },
+        {
+          "label": "semantic seed / hit / expired / hit",
+          "n": 4,
+          "p50": 32.1,
+          "p95": 3739.8,
+          "p99": 3739.8,
+          "max": 3739.8,
+          "avg": 1867,
+          "note": "MISS -> SEMANTIC_HIT -> MISS -> SEMANTIC_HIT"
+        }
+      ],
+      "provider_calls": 4,
+      "notes": [
+        "TTL is enforced by both the LRU/Redis store and the vector store"
+      ]
+    },
+    {
+      "name": "S8 cache-outage degradation",
+      "description": "Redis points at a dead port: lookup/write failures must degrade to MISS, never 5xx.",
+      "rows": [
+        {
+          "label": "miss with dead cache",
+          "n": 1,
+          "p50": 5385.5,
+          "p95": 5385.5,
+          "p99": 5385.5,
+          "max": 5385.5,
+          "avg": 5385.5,
+          "note": "200 / MISS"
+        },
+        {
+          "label": "repeat with dead cache",
+          "n": 1,
+          "p50": 4806.4,
+          "p95": 4806.4,
+          "p99": 4806.4,
+          "max": 4806.4,
+          "avg": 4806.4,
+          "note": "200 / MISS"
+        }
+      ],
+      "provider_calls": 2,
+      "notes": [
+        "lookup failures 2, write failures 2"
+      ]
+    },
+    {
+      "name": "S9/S10 stream + anonymous bypass",
+      "description": "Streams and anonymous try-out must bypass both cache layers, even when repeated.",
+      "rows": [
+        {
+          "label": "stream #1 (total / ttft)",
+          "n": 2,
+          "p50": 3526.4,
+          "p95": 3895.3,
+          "p99": 3895.3,
+          "max": 3895.3,
+          "avg": 3710.9,
+          "note": "BYPASS"
+        },
+        {
+          "label": "stream #2 (total / ttft)",
+          "n": 2,
+          "p50": 4387,
+          "p95": 4761.3,
+          "p99": 4761.3,
+          "max": 4761.3,
+          "avg": 4574.1,
+          "note": "BYPASS"
+        },
+        {
+          "label": "non-stream after streams",
+          "n": 1,
+          "p50": 4847.8,
+          "p95": 4847.8,
+          "p99": 4847.8,
+          "max": 4847.8,
+          "avg": 4847.8,
+          "note": "MISS"
+        },
+        {
+          "label": "anonymous #1/#2",
+          "n": 2,
+          "p50": 12760.2,
+          "p95": 24803,
+          "p99": 24803,
+          "max": 24803,
+          "avg": 18781.6,
+          "note": "BYPASS/BYPASS"
+        }
+      ],
+      "provider_calls": 3,
+      "notes": [
+        "streamed answer is never admitted; anonymous lane never reads/writes cache"
+      ]
+    },
+    {
+      "name": "POLICY reuse + exact-key matrix",
+      "description": "Pure policy and canonical-key checks; no provider calls.",
+      "rows": [
+        {
+          "label": "policy cases",
+          "n": 13,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "avg": 0,
+          "note": "13 reasons asserted"
+        },
+        {
+          "label": "key identity cases",
+          "n": 9,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "max": 0,
+          "avg": 0,
+          "note": "hash/key equality"
+        }
+      ],
+      "provider_calls": 0,
+      "notes": [
+        "covers every branch in src/policy/reuse.ts and the exact-cache identity in src/domain/normalize.ts"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "name": "S1 first exact request returns 200",
+      "expected": "200",
+      "actual": "200",
+      "pass": true
+    },
+    {
+      "name": "S1 first exact request is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S1 first exact request has content",
+      "expected": "> 0",
+      "actual": "167",
+      "pass": true
+    },
+    {
+      "name": "S1 first exact request uses opencode",
+      "expected": "opencode",
+      "actual": "opencode",
+      "pass": true
+    },
+    {
+      "name": "S1 leading/trailing whitespace stays one exact identity",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S1 temperature is part of exact identity",
+      "expected": "MISS/MISS/HIT",
+      "actual": "MISS/MISS/HIT",
+      "pass": true
+    },
+    {
+      "name": "S1 exact hits avoid the provider",
+      "expected": "3",
+      "actual": "3",
+      "pass": true
+    },
+    {
+      "name": "S1 no wrong verdicts",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "name": "S2 semantic seed is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 seed has content",
+      "expected": "> 0",
+      "actual": "99",
+      "pass": true
+    },
+    {
+      "name": "S2 case/space variant is SEMANTIC_HIT",
+      "expected": "SEMANTIC_HIT",
+      "actual": "SEMANTIC_HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 semantic similarity clears threshold",
+      "expected": ">= 0.95",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "name": "S2 semantic hit reuses seed content",
+      "expected": "A cache hit occurs when requested data i",
+      "actual": "A cache hit occurs when requested data i",
+      "pass": true
+    },
+    {
+      "name": "S2 near-duplicate below threshold is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 near-duplicate has no similarity header",
+      "expected": "null",
+      "actual": "null",
+      "pass": true
+    },
+    {
+      "name": "S2 near-duplicate is exact-cached after admission",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 temperature drift blocks semantic reuse",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 temperature-drifted request exact-caches",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 max_tokens drift blocks semantic reuse",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 max_tokens-drifted request exact-caches",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 system-prompt drift blocks semantic reuse",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 system-prompt-drifted request exact-caches",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 tenant isolation blocks semantic reuse",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S2 tenant B exact-caches its own row",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 top_p exact cache still works",
+      "expected": "MISS/HIT",
+      "actual": "MISS/HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 top_p skips semantic lookup",
+      "expected": "MISS/null",
+      "actual": "MISS/null",
+      "pass": true
+    },
+    {
+      "name": "S2 stop exact cache still works",
+      "expected": "MISS/HIT",
+      "actual": "MISS/HIT",
+      "pass": true
+    },
+    {
+      "name": "S2 stop skips semantic lookup",
+      "expected": "MISS/null",
+      "actual": "MISS/null",
+      "pass": true
+    },
+    {
+      "name": "S2 policy misses call the provider only when unsafe",
+      "expected": "10",
+      "actual": "10",
+      "pass": true
+    },
+    {
+      "name": "S2 no wrong semantic verdicts",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "name": "S2 metrics count semantic hits",
+      "expected": ">= 301",
+      "actual": "311",
+      "pass": true
+    },
+    {
+      "name": "S2 metrics count semantic misses",
+      "expected": ">= 1",
+      "actual": "6",
+      "pass": true
+    },
+    {
+      "name": "S3 concurrent burst all 200",
+      "expected": "200",
+      "actual": "200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200,200",
+      "pass": true
+    },
+    {
+      "name": "S3 concurrent burst makes one provider call",
+      "expected": "1",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "name": "S3 burst has one leader and N-1 coalesced",
+      "expected": "24",
+      "actual": "24",
+      "pass": true
+    },
+    {
+      "name": "S3 repeat after burst is exact HIT",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S3 metrics leaders",
+      "expected": "1",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "name": "S3 metrics coalesced",
+      "expected": "24",
+      "actual": "24",
+      "pass": true
+    },
+    {
+      "name": "S3 metrics provider_requests",
+      "expected": "1",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "name": "S5 memory exact warm is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S5 memory exact hits make no provider call",
+      "expected": "1",
+      "actual": "1",
+      "pass": true
+    },
+    {
+      "name": "S5 Redis exact warm is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S5 layer benchmark makes only the two warm calls",
+      "expected": "2",
+      "actual": "2",
+      "pass": true
+    },
+    {
+      "name": "S5 memory hit verdicts",
+      "expected": "0/0",
+      "actual": "0 wrong / 0 errors",
+      "pass": true
+    },
+    {
+      "name": "S5 Redis hit verdicts",
+      "expected": "0/0",
+      "actual": "0 wrong / 0 errors",
+      "pass": true
+    },
+    {
+      "name": "S6 8KB warm is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S6 8KB warm has content",
+      "expected": "> 0",
+      "actual": "108",
+      "pass": true
+    },
+    {
+      "name": "S6 8KB hits are HIT",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "name": "S6 8KB hit p95 stays small",
+      "expected": "< 250 ms",
+      "actual": "73.2",
+      "pass": true
+    },
+    {
+      "name": "S6 64KB warm is MISS",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S6 64KB warm has content",
+      "expected": "> 0",
+      "actual": "15",
+      "pass": true
+    },
+    {
+      "name": "S6 64KB hits are HIT",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "name": "S6 64KB hit p95 stays small",
+      "expected": "< 250 ms",
+      "actual": "24.8",
+      "pass": true
+    },
+    {
+      "name": "S6 large contexts make one provider call per size",
+      "expected": "2",
+      "actual": "2",
+      "pass": true
+    },
+    {
+      "name": "S7 exact TTL serves before expiry",
+      "expected": "MISS/HIT",
+      "actual": "MISS/HIT",
+      "pass": true
+    },
+    {
+      "name": "S7 exact TTL expires",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S7 exact TTL re-admits after expiry",
+      "expected": "HIT",
+      "actual": "HIT",
+      "pass": true
+    },
+    {
+      "name": "S7 semantic TTL serves before expiry",
+      "expected": "MISS/SEMANTIC_HIT",
+      "actual": "MISS/SEMANTIC_HIT",
+      "pass": true
+    },
+    {
+      "name": "S7 semantic TTL expires",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S7 semantic TTL re-admits after expiry",
+      "expected": "SEMANTIC_HIT",
+      "actual": "SEMANTIC_HIT",
+      "pass": true
+    },
+    {
+      "name": "S7 TTL scenario makes four provider calls",
+      "expected": "4",
+      "actual": "4",
+      "pass": true
+    },
+    {
+      "name": "S8 cache outage still returns 200",
+      "expected": "200/200",
+      "actual": "200/200",
+      "pass": true
+    },
+    {
+      "name": "S8 cache outage degrades to MISS",
+      "expected": "MISS/MISS",
+      "actual": "MISS/MISS",
+      "pass": true
+    },
+    {
+      "name": "S8 cache outage never corrupts the answer",
+      "expected": "> 0",
+      "actual": "194/218",
+      "pass": true
+    },
+    {
+      "name": "S8 cache outage calls the provider",
+      "expected": "2",
+      "actual": "2",
+      "pass": true
+    },
+    {
+      "name": "S8 cache lookup failure is counted",
+      "expected": ">= 1",
+      "actual": "2",
+      "pass": true
+    },
+    {
+      "name": "S8 cache write failure is counted",
+      "expected": ">= 1",
+      "actual": "2",
+      "pass": true
+    },
+    {
+      "name": "S9 stream returns 200",
+      "expected": "200/200",
+      "actual": "200/200",
+      "pass": true
+    },
+    {
+      "name": "S9 stream is BYPASS",
+      "expected": "BYPASS/BYPASS",
+      "actual": "BYPASS/BYPASS",
+      "pass": true
+    },
+    {
+      "name": "S9 stream terminates with [DONE]",
+      "expected": "true/true",
+      "actual": "true/true",
+      "pass": true
+    },
+    {
+      "name": "S9 stream yields content",
+      "expected": "> 0",
+      "actual": "165/160",
+      "pass": true
+    },
+    {
+      "name": "S9 stream does not admit to exact cache",
+      "expected": "MISS",
+      "actual": "MISS",
+      "pass": true
+    },
+    {
+      "name": "S10 anonymous lane is BYPASS",
+      "expected": "BYPASS/BYPASS",
+      "actual": "BYPASS/BYPASS",
+      "pass": true
+    },
+    {
+      "name": "S10 anonymous lane is labelled",
+      "expected": "anonymous/anonymous",
+      "actual": "anonymous/anonymous",
+      "pass": true
+    },
+    {
+      "name": "S10 anonymous lane does not populate exact cache",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    },
+    {
+      "name": "S10 anonymous returns 200",
+      "expected": "200/200",
+      "actual": "200/200",
+      "pass": true
+    },
+    {
+      "name": "S10 anonymous does real provider work",
+      "expected": "> 500 ms",
+      "actual": "12760.2/24803",
+      "pass": true
+    },
+    {
+      "name": "S9/S10 metrics count five provider requests",
+      "expected": "5",
+      "actual": "5",
+      "pass": true
+    },
+    {
+      "name": "POLICY valid row reuses",
+      "expected": "ok",
+      "actual": "ok",
+      "pass": true
+    },
+    {
+      "name": "POLICY provider mismatch",
+      "expected": "provider-mismatch",
+      "actual": "provider-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY tenant mismatch",
+      "expected": "tenant-mismatch",
+      "actual": "tenant-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY model mismatch",
+      "expected": "model-mismatch",
+      "actual": "model-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY temperature mismatch",
+      "expected": "temperature-mismatch",
+      "actual": "temperature-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY max_tokens mismatch",
+      "expected": "max-tokens-mismatch",
+      "actual": "max-tokens-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY top_p skips semantic",
+      "expected": "unsupported-sampling-field",
+      "actual": "unsupported-sampling-field",
+      "pass": true
+    },
+    {
+      "name": "POLICY stop skips semantic",
+      "expected": "unsupported-sampling-field",
+      "actual": "unsupported-sampling-field",
+      "pass": true
+    },
+    {
+      "name": "POLICY system fingerprint mismatch",
+      "expected": "system-fingerprint-mismatch",
+      "actual": "system-fingerprint-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY older policy version",
+      "expected": "policy-version-mismatch",
+      "actual": "policy-version-mismatch",
+      "pass": true
+    },
+    {
+      "name": "POLICY below threshold",
+      "expected": "below-threshold",
+      "actual": "below-threshold",
+      "pass": true
+    },
+    {
+      "name": "POLICY empty content",
+      "expected": "empty-content",
+      "actual": "empty-content",
+      "pass": true
+    },
+    {
+      "name": "POLICY similarity at threshold",
+      "expected": "ok",
+      "actual": "ok",
+      "pass": true
+    },
+    {
+      "name": "POLICY legacy NULL fingerprint is accepted (documented compatibility)",
+      "expected": "ok",
+      "actual": "ok",
+      "pass": true
+    },
+    {
+      "name": "POLICY legacy NULL policy version is accepted (documented compatibility)",
+      "expected": "ok",
+      "actual": "ok",
+      "pass": true
+    },
+    {
+      "name": "POLICY undefined max_tokens is symmetric",
+      "expected": "ok",
+      "actual": "ok",
+      "pass": true
+    },
+    {
+      "name": "KEY exact hash trims message whitespace",
+      "expected": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "pass": true
+    },
+    {
+      "name": "KEY exact storage key trims message whitespace",
+      "expected": "llm:exact:v2:live-a-qv7hwt:opencode:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "llm:exact:v2:live-a-qv7hwt:opencode:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "pass": true
+    },
+    {
+      "name": "KEY temperature changes identity",
+      "expected": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "19a619ec4a3e8d2c79003c1812f41582f80dbbe79bfe3848dc3d7568c5b59e95",
+      "pass": true
+    },
+    {
+      "name": "KEY max_tokens changes identity",
+      "expected": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "34f85de75dacf6526c985c05273060eccd71af8ac9ccaf328d2b139c56b11dec",
+      "pass": true
+    },
+    {
+      "name": "KEY top_p changes identity",
+      "expected": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "4d24bb4e80907bf2e03ac6c71cba6f6cf1fa450eb494c716de5aa5a9307637ff",
+      "pass": true
+    },
+    {
+      "name": "KEY stop string and one-element array are equal",
+      "expected": "9ff19bddb8e4ca67059cfd08d6cb4282c0a2ca79847a0f3cd95eb75c41ab9d3d",
+      "actual": "9ff19bddb8e4ca67059cfd08d6cb4282c0a2ca79847a0f3cd95eb75c41ab9d3d",
+      "pass": true
+    },
+    {
+      "name": "KEY tenant is in the storage key only",
+      "expected": "llm:exact:v2:live-a-qv7hwt:opencode:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "llm:exact:v2:live-b-qv7hwt:opencode:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5 hash same=true",
+      "pass": true
+    },
+    {
+      "name": "KEY provider is in the storage key only",
+      "expected": "llm:exact:v2:live-a-qv7hwt:opencode:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "llm:exact:v2:live-a-qv7hwt:openai:331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5 hash same=true",
+      "pass": true
+    },
+    {
+      "name": "KEY object key order is canonical",
+      "expected": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "actual": "331cdd2bb00d4a676d1fecc617def212b97df6be3ab291ddff69a59b530c97e5",
+      "pass": true
+    },
+    {
+      "name": "POLICY matrix makes no provider call",
+      "expected": "0",
+      "actual": "0",
+      "pass": true
+    }
+  ],
+  "microbench": {
+    "embeddingCacheEntries": 512,
+    "embedding": {
+      "n": 200,
+      "min": 0.004300000000512227,
+      "p50": 0.004800000024260953,
+      "p95": 0.00810000000637956,
+      "p99": 0.05500000002211891,
+      "max": 0.39129999998840503,
+      "avg": 0.008527000000030966
+    },
+    "semanticLookup": {
+      "n": 200,
+      "min": 1.165500000002794,
+      "p50": 1.554999999993015,
+      "p95": 2.292600000015227,
+      "p99": 2.4944000000250526,
+      "max": 3.3189000000129454,
+      "avg": 1.630068000000465
+    },
+    "rows": 1000
+  },
+  "passed": true,
+  "failures": []
+}
