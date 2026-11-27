@@ -84,10 +84,4 @@ export const PROVIDER_CATALOG: readonly ProviderCatalogEntry[] = [
       "iceman-contributor-free",
     ],
   },
-  {
-    id: "mock",
-    label: "Mock",
-    endpoint: "in-process",
-    models: ["mock"],
-  },
 ];

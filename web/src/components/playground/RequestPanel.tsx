@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
-import { Button, Card, Kbd, Switch } from "@/components/ui";
+import { Button, Card, Switch } from "@/components/ui";
 import { IconChevronDown } from "@/components/ui/icons";
 import { estimateTokens } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -115,9 +115,6 @@ export function RequestPanel({
               placeholder="You are a helpful assistant."
               className="block w-full resize-none bg-transparent px-0.5 py-0.5 text-[12.5px] leading-5 text-ink placeholder:text-placeholder focus-visible:outline-none"
             />
-            <p className="mt-1 text-[11px] leading-4 text-ink-3">
-              Sent as the first message on every request.
-            </p>
           </div>
         </details>
 
@@ -137,8 +134,8 @@ export function RequestPanel({
             placeholder="Send a prompt through the gateway…"
             className="block max-h-[180px] w-full resize-none overflow-y-auto bg-transparent px-0.5 py-0.5 text-[13px] leading-5 text-ink placeholder:text-placeholder focus-visible:outline-none"
           />
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle pt-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="mt-1.5 flex flex-col gap-3 border-t border-line-subtle pt-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -210,20 +207,7 @@ export function RequestPanel({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
-            <span className="flex items-center gap-1">
-              <Kbd>Enter</Kbd> send
-            </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Shift</Kbd>
-              <span aria-hidden="true">+</span>
-              <Kbd>Enter</Kbd> newline
-            </span>
-            <span className="flex items-center gap-1">
-              <Kbd>Esc</Kbd> stop
-            </span>
-          </div>
+        <div className="flex items-center justify-end">
           <button
             type="button"
             onClick={clear}

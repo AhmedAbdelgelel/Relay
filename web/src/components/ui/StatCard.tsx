@@ -27,12 +27,12 @@ export function StatCard({
     <div
       data-stat-card=""
       className={cn(
-        "group relative overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-line-strong",
+        "group relative flex h-full flex-col overflow-hidden rounded-card border border-line bg-surface p-4 shadow-card transition-colors duration-150 hover:border-line-strong",
         className,
       )}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-h-8 items-start text-[11px] leading-4 font-medium tracking-wide text-ink-2 uppercase">
+        <div className="flex min-h-5 min-w-0 items-center truncate text-[11px] leading-4 font-medium tracking-wide text-ink-2 uppercase">
           {label}
         </div>
         {icon ? (
@@ -44,16 +44,16 @@ export function StatCard({
       {loading ? (
         <div className="mt-2 h-7 w-16 animate-pulse rounded-[6px] bg-sunken" aria-hidden="true" />
       ) : (
-        <div className="mt-1.5 text-[26px] leading-8 font-semibold text-ink tabular-nums">
+        <div className="mt-2 text-[26px] leading-8 font-semibold text-ink tabular-nums">
           {value}
         </div>
       )}
       {detail ? (
-        <div className="mt-0.5 min-h-4 text-[11px] leading-4 text-ink-3 tabular-nums">
+        <div className="mt-1 min-h-4 truncate text-[11px] leading-4 text-ink-3 tabular-nums">
           {detail}
         </div>
       ) : null}
-      {visual ? <div className="mt-2">{visual}</div> : null}
+      {visual ? <div className="mt-auto pt-3">{visual}</div> : null}
     </div>
   );
 }

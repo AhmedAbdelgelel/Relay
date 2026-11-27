@@ -109,23 +109,14 @@ export const PROVIDERS: Record<string, ProviderInfo> = {
     endpoint: "http://localhost:11434/v1",
     models: ["custom-model"],
   },
-  /** Zero-setup default (`PROVIDER=mock`): in-process, no keys, no network. */
-  mock: {
-    label: "Mock",
-    adapter: "In-process Mock Adapter",
-    endpoint: "in-process",
-    models: ["mock"],
-  },
 };
 
-/** Legacy `<select>` order plus `mock`, the gateway's zero-setup default provider. */
 export const PROVIDER_ORDER = [
-  "mock",
+  "groq",
   "google",
   "openai",
   "anthropic",
   "openrouter",
-  "groq",
   "opencode",
   "custom",
 ] as const;
@@ -167,18 +158,14 @@ export function catalogProviderId(providerId: string | null | undefined): string
     case "openrouter":
     case "groq":
     case "opencode":
-    case "mock":
       return providerId;
     default:
-      return "google";
+      return "groq";
   }
 }
 
 export const DEFAULTS = {
-  // The gateway's zero-setup default (`PROVIDER=mock`): a fresh checkout must be
-  // able to send immediately. PlaygroundPage swaps in the active provider's first
-  // model from GET /providers for gateways configured with a real default.
-  model: "mock",
+  model: "openai/gpt-oss-120b",
   // Streams bypass both cache layers by design (an SSE response cannot replay a
   // stored blob), so the simple caching story starts with cacheable requests.
   // Token streaming is one switch away when a user wants it.
@@ -219,8 +206,6 @@ export function providerPillLabel(provider: string): string {
       return "Groq";
     case "opencode":
       return "OpenCode Go / Zen";
-    case "mock":
-      return "Mock";
     case "custom":
       return "Custom";
     default:

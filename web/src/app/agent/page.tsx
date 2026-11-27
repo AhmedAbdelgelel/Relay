@@ -91,7 +91,8 @@ export default function AgentPage(): ReactNode {
       .providers()
       .then((providers) => {
         if (cancelled) return;
-        const active = providers.find((p) => p.active) ?? providers.find((p) => p.configured);
+        const real = providers.filter((p) => p.id !== "mock");
+        const active = real.find((p) => p.active) ?? real.find((p) => p.configured);
         const first = active?.models[0];
         if (!first) return;
         setModel((prev) => (prev === DEFAULTS.model ? first : prev));
@@ -116,8 +117,9 @@ export default function AgentPage(): ReactNode {
     new GatewayClient(connection)
       .providers()
       .then((providers) => {
+        const real = providers.filter((p) => p.id !== "mock");
         const active =
-          providers.find((p) => p.active) ?? providers.find((p) => p.configured);
+          real.find((p) => p.active) ?? real.find((p) => p.configured);
         const first = active?.models[0];
         if (first && !modelTouched) setModel(first);
       })
@@ -235,14 +237,14 @@ export default function AgentPage(): ReactNode {
   return (
     <PageShell
       title="Agent"
-      sub="Large tasks run as plan then per-step cached requests — no single call long enough to time out."
+      sub="Plan and execute multi-step tasks."
       actions={
         <Badge tone="neutral" title="Routed by model id">
           {providerPillLabel(providerForModel(model, catalogProviderId(health?.provider)))}
         </Badge>
       }
     >
-      <div className="grid items-start gap-4 lg:grid-cols-[390px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]">
         <Card className="lg:sticky lg:top-16">
           <CardTitle>Task</CardTitle>
           <div className="space-y-3">
@@ -265,11 +267,7 @@ export default function AgentPage(): ReactNode {
                 className="resize-none"
               />
             </Field>
-            <Field
-              label="Task"
-              htmlFor="agent-task"
-              hint="Describe the outcome, not the steps — the planner produces the step list."
-            >
+            <Field label="Task" htmlFor="agent-task">
               <Textarea
                 id="agent-task"
                 rows={6}
@@ -296,10 +294,6 @@ export default function AgentPage(): ReactNode {
             {planError ? (
               <p aria-live="polite" className="text-[11px] leading-4 text-err">{planError}</p>
             ) : null}
-            <p className="text-[11px] leading-4 text-ink-3">
-              Each step is its own cached gateway request with a bounded output, so no single call
-              can hit the gateway or proxy timeout.
-            </p>
           </div>
         </Card>
 
@@ -307,7 +301,7 @@ export default function AgentPage(): ReactNode {
           {!plan ? (
             <EmptyState
               title="No plan yet"
-              detail="Describe the task and press Plan task. The model proposes an ordered list of steps; you review it, then run them one by one. Nothing runs until you press Run."
+              detail="Enter a task and click Plan task to generate steps."
             />
           ) : (
             <>

@@ -9,7 +9,7 @@ import { IconChevronDown, IconShield } from "@/components/ui/icons";
 import type { RegisterResult } from "@/lib/types";
 
 /** The product's provider list (gateway config enum) — register accepts any known one. */
-const REGISTER_PROVIDERS = ["mock", "gemini", "ollama", "openai", "anthropic", "openrouter", "opencode"] as const;
+const REGISTER_PROVIDERS = ["groq", "openai", "anthropic", "gemini", "openrouter", "opencode", "ollama"] as const;
 
 function avatarLetter(baseUrl: string): string {
   if (!baseUrl) return "D";
@@ -34,7 +34,7 @@ export function ConnectionMenu() {
   // Register-in-place: the product's open route turns a try-out visitor into
   // a settled tenant without leaving the control plane.
   const [regName, setRegName] = useState("playground");
-  const [regProvider, setRegProvider] = useState<string>("mock");
+  const [regProvider, setRegProvider] = useState<string>("groq");
   const [regProviderKey, setRegProviderKey] = useState("");
   const [registering, setRegistering] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
@@ -48,7 +48,7 @@ export function ConnectionMenu() {
     // register result/key from a previous session must not survive the reopen.
     setBaseUrl(connection.baseUrl);
     setApiKey(connection.apiKey);
-    setRegProvider(health?.provider ?? "mock");
+    setRegProvider(health?.provider && health.provider !== "mock" ? health.provider : "groq");
     setRegProviderKey("");
     setRegResult(null);
     setRegError(null);
@@ -150,18 +150,13 @@ export function ConnectionMenu() {
                 spellCheck={false}
               />
             </Field>
-            <Field
-              label="API key"
-              htmlFor="conn-key"
-              className="mb-2"
-              hint="No key? Requests use the anonymous try-out lane — it always bypasses the cache. Paste a registered lg_… key to unlock caching."
-            >
+            <Field label="API key" htmlFor="conn-key" className="mb-2">
               <Input
                 id="conn-key"
                 type="password"
                 value={apiKey}
                 onChange={(event) => setApiKey(event.target.value)}
-                placeholder="optional — Bearer lg_…"
+                placeholder="Bearer lg_…"
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -214,11 +209,9 @@ export function ConnectionMenu() {
                   value={regProviderKey}
                   onChange={(event) => setRegProviderKey(event.target.value)}
                   placeholder={
-                    regProvider === "mock"
-                      ? "any string (mock ignores it)"
-                      : regProvider === "openrouter"
-                        ? "optional on :free models"
-                        : "paste your real provider key"
+                    regProvider === "openrouter"
+                      ? "optional on :free models"
+                      : "paste your provider API key"
                   }
                   autoComplete="off"
                   spellCheck={false}

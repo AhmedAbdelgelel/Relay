@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const REGISTER_BODY = {
   tenant_id: "t-1",
-  provider: "mock",
+  provider: "groq",
   key: "lg_issued_by_register_test",
   key_prefix: "lg_issu",
 };

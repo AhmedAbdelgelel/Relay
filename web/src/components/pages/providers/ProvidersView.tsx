@@ -14,9 +14,9 @@
  * poll keeps the last successful list rather than clearing it.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Badge, Button, Card, CardTitle, type BadgeTone } from "@/components/ui";
-import { IconBolt, IconCache, IconRefresh, IconShield } from "@/components/ui/icons";
+import { useCallback, useEffect, useState } from "react";
+import { Badge, Button, Card, type BadgeTone } from "@/components/ui";
+import { IconRefresh } from "@/components/ui/icons";
 import { PageShell } from "@/components/pages/shared/PageShell";
 import { GatewayClient } from "@/lib/gateway";
 import { useAppStore, type ConnectionStatus } from "@/lib/store";
@@ -24,50 +24,6 @@ import type { ConnectionsResult, ProviderStatus } from "@/lib/types";
 import { AddProviderCard } from "./AddProviderCard";
 import { PROVIDER_CATALOG } from "./catalog";
 import { ProviderCard, type ProviderCardData, type ProviderRenderState } from "./ProviderCard";
-
-function Mono({ children }: { children: ReactNode }) {
-  return (
-    <code className="rounded-[5px] border border-line-subtle bg-canvas px-1 py-px font-mono text-[11.5px] text-ink-2">
-      {children}
-    </code>
-  );
-}
-
-/** The three routing guarantees, presented as one row of explainers. */
-const ROUTING_EXPLAINERS: { title: string; icon: ReactNode; body: ReactNode }[] = [
-  {
-    title: "Model-prefix routing",
-    icon: <IconBolt size={13} />,
-    body: (
-      <>
-        <Mono>gpt-* → openai</Mono> · <Mono>claude-* → anthropic</Mono> ·{" "}
-        <Mono>gemini-* → gemini</Mono> · <Mono>groq/* → groq</Mono> · <Mono>deepseek-* / *-free → opencode</Mono>.
-      </>
-    ),
-  },
-  {
-    title: "Outage failover & breakers",
-    icon: <IconCache size={13} />,
-    body: (
-      <>
-        A shared circuit breaker opens after transient 429/5xx failures, honors{" "}
-        <Mono>Retry-After</Mono>, and fails over across <Mono>x-fallback-providers</Mono> with
-        automatic model remapping — leaving 400/404 validation errors un-tripped.
-      </>
-    ),
-  },
-  {
-    title: "Mid-session provider switch",
-    icon: <IconShield size={13} />,
-    body: (
-      <>
-        Switching models mid-conversation normalizes multi-turn message roles, merges multiple
-        system messages cleanly, and adapts temperature/sampling quirks per vendor without breaking
-        the thread.
-      </>
-    ),
-  },
-];
 
 /** Gateway health chip for the stat strip (shared store, no extra fetch). */
 const GATEWAY: Record<ConnectionStatus, { tone: BadgeTone; label: string }> = {
@@ -95,7 +51,7 @@ export function ProvidersView() {
       .providers(controller.signal)
       .then((next) => {
         if (cancelled) return;
-        setLive(Array.isArray(next) ? next : null);
+        setLive(Array.isArray(next) ? next.filter((p) => p.id !== "mock") : null);
         setFailed(false);
       })
       .catch(() => {
@@ -156,7 +112,7 @@ export function ProvidersView() {
   return (
     <PageShell
       title="Providers"
-      sub="One unified interface — Gateway → Router → Adapter — with canonical translation at the edge."
+      sub="Connected providers and API keys"
       actions={
         <Button size="sm" onClick={refresh} disabled={live === null && !unreachable}>
           <IconRefresh size={12} />
@@ -187,7 +143,7 @@ export function ProvidersView() {
         </Badge>
       </Card>
 
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 xl:grid-cols-3">
         {entries.map((provider) => (
           <li key={provider.id} data-provider={provider.id} className="min-w-0">
             <ProviderCard
@@ -208,26 +164,6 @@ export function ProvidersView() {
           initialProvider={connectTarget?.provider}
         />
       </div>
-
-      <Card>
-        <CardTitle>How routing works</CardTitle>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {ROUTING_EXPLAINERS.map(({ title, icon, body }) => (
-            <div
-              key={title}
-              className="min-w-0 rounded-control border border-line-subtle bg-canvas p-3"
-            >
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-                <span className="grid size-6 shrink-0 place-items-center rounded-[6px] border border-line-subtle bg-surface text-ink-2">
-                  {icon}
-                </span>
-                {title}
-              </div>
-              <p className="mt-2 text-[12px] leading-5 text-ink-2">{body}</p>
-            </div>
-          ))}
-        </div>
-      </Card>
     </PageShell>
   );
 }

@@ -140,13 +140,12 @@ export function SettingsView() {
   return (
     <PageShell
       title="Settings"
-      sub="Gateway connection, playground preferences and the live cache configuration."
+      sub="Connection, preferences & live config"
     >
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Card className="flex min-w-0 flex-col">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+        <Card className="flex h-full min-w-0 flex-col">
           <CardHeader
             title="Gateway"
-            description="Where this control plane sends requests."
             icon={<IconSettings size={14} />}
             actions={<TestConnectionButton />}
           />
@@ -171,10 +170,9 @@ export function SettingsView() {
           </div>
         </Card>
 
-        <Card className="flex min-w-0 flex-col">
+        <Card className="flex h-full min-w-0 flex-col">
           <CardHeader
             title="Preferences"
-            description="What the playground shows by default."
             icon={<IconShield size={14} />}
           />
           <div className="flex items-start justify-between gap-4 border-b border-line-subtle py-2">
@@ -183,9 +181,7 @@ export function SettingsView() {
                 Show technical details
               </p>
               <p className="mt-0.5 text-[11px] leading-4 text-ink-3">
-                In the playground: per-reply metrics, the full cache-evidence card, the request
-                trace and the session counters. Off, the playground keeps the chat plus the
-                compact cache verdict and hint.
+                Show per-reply metrics, trace and session counters in Playground.
               </p>
             </div>
             <Switch
@@ -203,8 +199,8 @@ export function SettingsView() {
         </Card>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Card className="flex min-w-0 flex-col">
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
+        <Card className="flex h-full min-w-0 flex-col">
           <CardHeader
             title="Cache configuration"
             description={
@@ -221,46 +217,42 @@ export function SettingsView() {
             }
           />
           {config ? (
-            <div className="grid gap-x-6 xl:grid-cols-2">
-              <div className="min-w-0">
-                <InfoRow label="Exact cache">
-                  <Badge tone={config.cacheEnabled ? "hit" : "disabled"}>
-                    {config.cacheEnabled ? "enabled" : "disabled"}
-                  </Badge>
+            <div className="flex flex-col">
+              <InfoRow label="Exact cache">
+                <Badge tone={config.cacheEnabled ? "hit" : "disabled"}>
+                  {config.cacheEnabled ? "enabled" : "disabled"}
+                </Badge>
+              </InfoRow>
+              <InfoRow label="Exact TTL" mono>
+                {config.cacheTtlSec}s
+              </InfoRow>
+              <InfoRow label="Upstream timeout" mono>
+                {config.upstreamTimeoutMs} ms
+              </InfoRow>
+              <InfoRow label="Semantic cache">
+                <Badge tone={config.semanticEnabled ? "semantic" : "disabled"}>
+                  {config.semanticEnabled ? "enabled" : "disabled"}
+                </Badge>
+              </InfoRow>
+              <InfoRow label="Similarity threshold" mono>
+                {config.semanticThreshold}
+              </InfoRow>
+              <InfoRow label="Top-K lookups" mono>
+                {config.semanticTopK}
+              </InfoRow>
+              <InfoRow label="Semantic TTL" mono>
+                {config.semanticTtlSec}s
+              </InfoRow>
+              <InfoRow label="Lexical guard">
+                <Badge tone={config.semanticLexicalGuard !== false ? "ok" : "disabled"}>
+                  {config.semanticLexicalGuard !== false ? "active" : "off"}
+                </Badge>
+              </InfoRow>
+              {config.fallbackProviders?.length ? (
+                <InfoRow label="Failover chain" mono>
+                  {config.fallbackProviders.join(" -> ")}
                 </InfoRow>
-                <InfoRow label="Exact TTL" mono>
-                  {config.cacheTtlSec}s
-                </InfoRow>
-                <InfoRow label="Upstream timeout" mono>
-                  {config.upstreamTimeoutMs} ms
-                </InfoRow>
-              </div>
-              <div className="min-w-0">
-                <InfoRow label="Semantic cache">
-                  <Badge tone={config.semanticEnabled ? "semantic" : "disabled"}>
-                    {config.semanticEnabled ? "enabled" : "disabled"}
-                  </Badge>
-                </InfoRow>
-                <InfoRow label="Similarity threshold" mono>
-                  {config.semanticThreshold}
-                </InfoRow>
-                <InfoRow label="Top-K lookups" mono>
-                  {config.semanticTopK}
-                </InfoRow>
-                <InfoRow label="Semantic TTL" mono>
-                  {config.semanticTtlSec}s
-                </InfoRow>
-                <InfoRow label="Lexical guard">
-                  <Badge tone={config.semanticLexicalGuard !== false ? "ok" : "disabled"}>
-                    {config.semanticLexicalGuard !== false ? "active" : "off"}
-                  </Badge>
-                </InfoRow>
-                {config.fallbackProviders?.length ? (
-                  <InfoRow label="Failover chain" mono>
-                    {config.fallbackProviders.join(" -> ")}
-                  </InfoRow>
-                ) : null}
-              </div>
+              ) : null}
             </div>
           ) : (
             <p className="text-[12px] leading-5 text-ink-3">
@@ -270,10 +262,9 @@ export function SettingsView() {
           )}
         </Card>
 
-        <Card className="flex min-w-0 flex-col">
+        <Card className="flex h-full min-w-0 flex-col">
           <CardHeader
             title="Last exchange"
-            description="The most recent chat this browser sent through the gateway."
             icon={<IconRequests size={14} />}
             actions={
               <Link href="/requests" className={LINK}>

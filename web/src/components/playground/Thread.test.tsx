@@ -12,7 +12,7 @@ import type { ChatRecord, MessageMeta } from "@/lib/types";
 function assistantMeta(): MessageMeta {
   return {
     verdict: "HIT",
-    provider: "mock",
+    provider: "openai",
     model: "gpt-5",
     latencyMs: 42,
     requestId: "req-1",
@@ -84,7 +84,7 @@ describe("Thread message rows", () => {
     expect(screen.getByText("General Kenobi!")).toBeVisible();
     // The who-line appears once visibly; the hidden metrics card repeats the
     // raw provider · model pair in its Provider row.
-    const who = screen.getAllByText("Mock · gpt-5");
+    const who = screen.getAllByText("OpenAI · gpt-5");
     expect(who.length).toBeGreaterThan(0);
     expect(who[0]).toBeVisible();
   });
@@ -115,7 +115,7 @@ describe("Thread message rows", () => {
             requestId: "req-1",
             lane: "registered",
             keyId: "key-6027c011",
-            provider: "mock",
+            provider: "openai",
             cache: "HIT",
             cacheHash: "f25cf6bc",
             latencyMs: 0,

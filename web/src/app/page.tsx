@@ -33,7 +33,6 @@ import {
   IconArrowRight,
   IconBolt,
   IconCache,
-  IconCheck,
   IconClock,
   IconProviders,
   IconRequests,
@@ -135,27 +134,15 @@ function StatCell({
 /** One glance at the connection: status, provider/cache backends and lane,
  * plus the page's primary action. */
 function HeroStrip() {
-  const { status, health, connection, offline } = useAppStore();
+  const { health, connection, offline } = useAppStore();
   const lane = connection.apiKey ? "registered" : "anonymous";
-  const checking = status === "checking";
-  const online = status === "online";
 
   return (
     <Card className="bg-halo relative overflow-hidden">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-x-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-x-6">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-2 shrink-0 rounded-full",
-                online ? "bg-ok" : checking ? "bg-ink-3" : "bg-warn",
-                checking && "animate-pulse",
-              )}
-            />
-            <span className="text-[13px] font-semibold text-ink">
-              {checking ? "Connecting to the gateway…" : online ? "Gateway online" : "Gateway unreachable"}
-            </span>
+            <span className="text-[13px] font-semibold text-ink">Active stack</span>
             {offline ? (
               <Badge tone="bypass" title="Health polling failed — showing the last known snapshot">
                 offline · last snapshot
@@ -172,13 +159,6 @@ function HeroStrip() {
               {lane} lane
             </Badge>
           </div>
-          <p className="mt-1.5 max-w-[68ch] text-[12.5px] leading-5 text-ink-2">
-            {online
-              ? "Health and metrics refresh every 30 s. Headline figures are gateway-wide; per-tenant numbers live under Your usage."
-              : offline
-                ? "Health polling failed. Figures below keep the last successful snapshot instead of dropping to zero."
-                : "Reading /health and /metrics from your gateway…"}
-          </p>
           <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 sm:flex sm:flex-wrap">
             <Fact label="Provider" value={health?.provider ?? "—"} mono />
             <Fact label="Cache" value={health?.cache ?? "—"} mono />
@@ -308,7 +288,7 @@ function KpiGrid() {
   ];
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    <div className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {cards.map((card) => (
         <StatCard
           key={card.label}
@@ -419,38 +399,26 @@ function CachePipeline() {
     <Card>
       <CardHeader
         title="Cache lookup pipeline"
-        description="Live route of every request — a hit leaves before the provider is called."
+        description="Live request path"
         actions={
           <span className="text-[11px] text-ink-3 tabular-nums">
             {has ? `${formatCount(m.requests_total)} requests` : "no snapshot yet"}
           </span>
         }
       />
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-stretch">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] xl:items-stretch">
         {stages.map((stage, index) => (
           <Fragment key={stage.label}>
             {index > 0 ? (
               <IconArrowRight
                 size={14}
-                className="mx-auto shrink-0 rotate-90 self-center text-line-strong lg:rotate-0"
+                className="hidden shrink-0 self-center text-line-strong xl:block"
               />
             ) : null}
             <PipelineStage {...stage} />
           </Fragment>
         ))}
       </div>
-      <p className="mt-3 flex items-start gap-2 rounded-control border border-line-subtle bg-sunken px-3 py-2 text-[11.5px] leading-5 text-ink-2">
-        <IconShield size={14} className="mt-0.5 shrink-0 text-ink-3" />
-        <span>
-          <strong>How Relay works:</strong> Requests canonicalize (SHA-256), check{" "}
-          <span className="font-mono text-ink">L1 Exact</span> first, then embed the latest turn (capped at 2.4K chars) for{" "}
-          <span className="font-mono text-ink">L2 Semantic</span> lookup guarded by tenant/model/sampling, history-fingerprint, and lexical invariants (numbers, dates, negation, constraints){" "}
-          {has && (m.semantic_guard_rejects ?? 0) > 0
-            ? `(${formatCount(m.semantic_guard_rejects ?? 0)} guarded this session)`
-            : ""}
-          . Cache misses coalesce via single-flight and fail over across healthy providers with mid-session context adaptation.
-        </span>
-      </p>
     </Card>
   );
 }
@@ -521,7 +489,7 @@ function UsagePanel({ connection }: { connection: Connection }) {
       />
       {usage ? (
         <div aria-live="polite">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4 xl:grid-cols-8">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatCell value={formatCount(usage.requests)} label="requests" detail="under this key" />
             <StatCell value={formatCount(usage.exact_hits)} label="exact hits" detail="no provider call" />
             <StatCell
@@ -624,116 +592,6 @@ function SessionCard() {
   );
 }
 
-/* ── get started checklist ───────────────────────────────────────────────── */
-
-interface Step {
-  title: string;
-  description: string;
-  done: boolean;
-  href: string;
-  linkLabel: string;
-}
-
-/** Three-step onboarding, shown only while the gateway is cold or the lane is
- * anonymous. Every done/pending state is derived from real store state. */
-function GetStarted() {
-  const { status, connection, metrics, stats } = useAppStore();
-  const m = metrics ?? EMPTY_METRICS;
-  const registered = Boolean(connection.apiKey);
-  const online = status === "online";
-  // A cache HIT is only "done" on real evidence — traffic alone may be all misses.
-  const sawHit = m.exact_hits + m.semantic_hits > 0 || stats.hits > 0;
-
-  if (registered && m.requests_total > 0) return null;
-
-  const steps: Step[] = [
-    {
-      title: "Gateway connected",
-      description: online
-        ? "The control plane is polling /health and /metrics every 30 s."
-        : "Set the gateway URL and API key, then let the status pill turn green.",
-      done: online,
-      href: "/settings",
-      linkLabel: "Connection settings",
-    },
-    {
-      title: "Register a gateway key",
-      description:
-        "Providers → register a key to leave the anonymous try-out lane and get per-tenant usage.",
-      done: registered,
-      href: "/providers",
-      linkLabel: "Open Providers",
-    },
-    {
-      title: "See a cache HIT",
-      description:
-        "Send a prompt in the Playground, then send it again — the repeat should come back as a cache HIT.",
-      done: sawHit,
-      href: "/playground",
-      linkLabel: "Open Playground",
-    },
-  ];
-  const doneCount = steps.filter((step) => step.done).length;
-
-  return (
-    <Card>
-      <CardHeader
-        title="Get started"
-        description="Three steps from a cold gateway to your first cache HIT."
-        actions={
-          <span className="text-[11px] text-ink-3 tabular-nums">
-            {doneCount} of {steps.length} done
-          </span>
-        }
-      />
-      <ol className="grid gap-2 md:grid-cols-3">
-        {steps.map((step, index) => (
-          <li
-            key={step.title}
-            className={cn(
-              "flex min-w-0 items-start gap-3 rounded-control border p-3",
-              step.done ? "border-line bg-sunken" : "border-line bg-canvas",
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums",
-                step.done ? "bg-ok-soft text-ok" : "bg-neutral-soft text-ink-3",
-              )}
-            >
-              {step.done ? <IconCheck size={12} /> : index + 1}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={cn(
-                    "text-[12.5px] leading-5 font-medium",
-                    step.done ? "text-ink-2" : "text-ink",
-                  )}
-                >
-                  {step.title}
-                </span>
-                <span className="sr-only">{step.done ? "(complete)" : "(pending)"}</span>
-              </div>
-              <p className="mt-0.5 text-[11px] leading-4 text-ink-3">{step.description}</p>
-              <Link
-                href={step.href}
-                className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-accent-ink hover:underline"
-              >
-                {step.linkLabel}
-                <IconArrowRight size={11} />
-              </Link>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </Card>
-  );
-}
-
-/* ── raw metrics disclosure ──────────────────────────────────────────────── */
-
 /** The 17 snake_case counters, demoted: collapsed by default so they never
  * dominate the landing page. */
 function RawMetrics() {
@@ -744,11 +602,6 @@ function RawMetrics() {
 
   return (
     <InspectorDisclosure title={`Raw metrics (${rows.length})`} defaultOpen={false}>
-      <p className="mb-2 text-[11px] leading-4 text-ink-3">
-        Every counter and derived average this view reads from{" "}
-        <span className="font-mono">GET /metrics</span>. Values stay snake_case on purpose — this is
-        the wire contract, demoted for debugging.
-      </p>
       <Table>
         <THead>
           <TR>
@@ -775,9 +628,8 @@ export default function OverviewPage() {
   const { connection } = useAppStore();
 
   return (
-    <PageShell title="LLM Gateway" sub="Unified interface for multiple LLM providers">
+    <PageShell title="LLM Gateway">
       <HeroStrip />
-      <GetStarted />
       <KpiGrid />
       <CachePipeline />
       <UsagePanel connection={connection} />

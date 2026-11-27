@@ -71,38 +71,6 @@ function ThemeToggle() {
   );
 }
 
-/** Live gateway status: visibility of system status in one glance. */
-function StatusPill() {
-  const { status, health, connection } = useAppStore();
-  const lane = connection.apiKey ? "registered" : "try-out";
-  const label =
-    status === "online"
-      ? `online · ${health?.provider ?? "gateway"}`
-      : status === "error"
-        ? "unreachable"
-        : status === "offline"
-          ? "offline"
-          : "checking…";
-  const dot =
-    status === "online" ? "bg-ok" : status === "error" || status === "offline" ? "bg-warn" : "bg-ink-3";
-
-  return (
-    <span
-      className="hidden h-7 items-center gap-1.5 rounded-pill border border-line bg-surface/70 pr-2.5 pl-2 text-[11px] text-ink-2 sm:inline-flex"
-      title={`${label} · ${lane} lane${health?.cache ? ` · ${health.cache} cache` : ""}`}
-    >
-      <span className={cn("size-1.5 shrink-0 rounded-full", dot)} aria-hidden="true" />
-      <span className="max-w-[160px] truncate font-medium">{label}</span>
-      <span aria-hidden="true" className="text-line-strong">
-        ·
-      </span>
-      <span className={cn("truncate", lane === "registered" ? "text-accent-ink" : "text-ink-3")}>
-        {lane}
-      </span>
-    </span>
-  );
-}
-
 export function Topbar() {
   const pathname = usePathname();
   const title = routeTitle(pathname);
@@ -137,14 +105,13 @@ export function Topbar() {
           onClick={openCommandPalette}
           aria-label="Open command palette"
           title="Command palette (Ctrl+K / Cmd+K)"
-          className="hidden h-7 items-center gap-2 rounded-control border border-line bg-surface/70 px-2 text-[11.5px] text-ink-3 transition-colors duration-150 hover:border-line-strong hover:text-ink sm:inline-flex"
+          className="inline-flex h-7 items-center gap-1.5 rounded-control border border-line bg-surface/70 px-2 text-[11.5px] text-ink-3 transition-colors duration-150 hover:border-line-strong hover:text-ink sm:gap-2"
         >
-          <span>Jump to…</span>
+          <span className="hidden sm:inline">Jump to…</span>
           <kbd className="rounded-[4px] border border-line bg-sunken px-1 py-px font-mono text-[10px] leading-none text-ink-3">
             ⌘K
           </kbd>
         </button>
-        <StatusPill />
         <button
           type="button"
           onClick={refresh}

@@ -41,7 +41,9 @@ export function buildProviderStatus(
     { id: "openrouter", endpoint: cfg.openRouterBaseUrl, models: [cfg.openRouterModel], configured: cfg.openRouterKey !== "" },
     { id: "opencode", endpoint: cfg.openCodeBaseUrl || "https://opencode.ai/inference/go/openai/v1", models: openCodeModels, configured: (cfg.openCodeApiKey ?? "") !== "" },
     { id: "groq", endpoint: cfg.groqBaseUrl || "https://api.groq.com/openai/v1", models: groqModels, configured: (cfg.groqApiKey ?? "") !== "" },
-    { id: "mock", endpoint: "in-process", models: ["mock"], configured: true },
+    ...(cfg.provider === "mock"
+      ? [{ id: "mock", endpoint: "in-process", models: ["mock"], configured: true }]
+      : []),
   ];
   return defs.map((d) => ({
     id: d.id,

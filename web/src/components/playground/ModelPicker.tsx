@@ -132,14 +132,6 @@ export function ModelPicker({
     }).filter((group) => group.models.length > 0);
   }, [filter, liveFree, liveConfigured, search]);
 
-  const freeCount = useMemo(() => {
-    const all = new Set<string>();
-    for (const id of PROVIDER_ORDER) for (const m of PROVIDERS[id].models) all.add(m);
-    for (const m of liveFree ?? []) all.add(m);
-    for (const entry of liveConfigured ?? []) for (const m of entry.models) all.add(m);
-    return [...all].filter(isFreeModel).length;
-  }, [liveFree, liveConfigured]);
-
   const pick = (next: string) => {
     onSelect(next);
     setOpen(false);
@@ -154,7 +146,11 @@ export function ModelPicker({
       fetchFreeOpenRouterModels(controller.signal),
       new GatewayClient(connection)
         .providers(controller.signal)
-        .then((providers) => providers.map((p) => ({ provider: catalogProviderId(p.id), models: p.models }))),
+        .then((providers) =>
+          providers
+            .filter((p) => p.id !== "mock")
+            .map((p) => ({ provider: catalogProviderId(p.id), models: p.models })),
+        ),
     ]);
     if (controller.signal.aborted) return;
     if (free.status === "fulfilled") {
@@ -182,10 +178,10 @@ export function ModelPicker({
   const statusText = refreshing
     ? "Refreshing…"
     : refreshFailed
-      ? "Refresh failed — bundled list"
+      ? "Refresh failed"
       : refreshedAt
         ? `Updated ${timeShort(refreshedAt)}`
-        : `${freeCount} free models bundled`;
+        : null;
 
   return (
     <div className="relative" ref={rootRef}>
@@ -329,9 +325,11 @@ export function ModelPicker({
         </div>
       ) : null}
 
-      <p aria-live="polite" className="mt-1.5 text-[11px] leading-4 text-ink-3">
-        {statusText} · {isFreeModel(model) ? "$0 tier — billed zero" : "billed by your provider"}
-      </p>
+      {statusText ? (
+        <p aria-live="polite" className="mt-1.5 text-[11px] leading-4 text-ink-3">
+          {statusText}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -23,7 +23,8 @@ describe("playground free-model catalog", () => {
 
   it("defaults to cacheable (non-stream) requests so the simple UI can show the layers", () => {
     expect(DEFAULTS.stream).toBe(false);
-    expect(DEFAULTS.model).toBe("mock");
+    expect(DEFAULTS.model).toBe("openai/gpt-oss-120b");
+    expect("mock" in PROVIDERS).toBe(false);
   });
 });
 

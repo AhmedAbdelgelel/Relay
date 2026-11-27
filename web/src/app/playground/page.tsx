@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
-import { IconBolt, IconSettings } from "@/components/ui/icons";
+import { IconSettings } from "@/components/ui/icons";
 import { PageShell } from "@/components/pages/shared/PageShell";
 import {
   GatewayClient,
@@ -273,9 +273,10 @@ export default function PlaygroundPage(): ReactNode {
       .providers()
       .then((providers) => {
         if (cancelled) return;
+        const real = providers.filter((provider) => provider.id !== "mock");
         const active =
-          providers.find((provider) => provider.active) ??
-          providers.find((provider) => provider.configured);
+          real.find((provider) => provider.active) ??
+          real.find((provider) => provider.configured);
         const model = active?.models[0];
         if (!model || model === DEFAULTS.model || getDraft().model !== DEFAULTS.model) return;
         setForm((prev) => (prev.model === DEFAULTS.model ? { ...prev, model } : prev));
@@ -900,7 +901,6 @@ export default function PlaygroundPage(): ReactNode {
   return (
     <PageShell
       title="Playground"
-      sub="Send real requests through the gateway · POST /v1/chat/completions"
       actions={
         <>
           <Badge tone="neutral" title="Routed by model id — the gateway picks the provider">
@@ -921,7 +921,7 @@ export default function PlaygroundPage(): ReactNode {
         </>
       }
     >
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(300px,340px)_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]">
         <RequestPanel
           form={form}
           onPatch={patchForm}
@@ -977,22 +977,6 @@ export default function PlaygroundPage(): ReactNode {
                 onRetry={retryLast}
                 onPick={pickSuggestion}
               />
-            </div>
-
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line-subtle px-4 py-2 text-[11px] text-ink-3">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <IconBolt size={12} className="shrink-0 text-accent" />
-                <span className="truncate">
-                  {form.stream
-                    ? "Streaming on · exact cache bypassed"
-                    : "Streaming off · exact cache enabled"}
-                </span>
-              </span>
-              <span className="hidden shrink-0 tabular-nums sm:inline">
-                {messages.length > 0
-                  ? `${messages.length} message${messages.length === 1 ? "" : "s"}`
-                  : "No messages yet"}
-              </span>
             </div>
           </Card>
 

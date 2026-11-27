@@ -33,7 +33,7 @@ interface ProviderOption {
 }
 
 function optionsFrom(live: ProviderStatus[] | null): ProviderOption[] {
-  if (live !== null) return live;
+  if (live !== null) return live.filter((entry) => entry.id !== "mock");
   return PROVIDER_CATALOG.map((entry) => ({ ...entry, configured: false }));
 }
 
@@ -50,60 +50,21 @@ function ProviderOptions({ options }: { options: ProviderOption[] }) {
   );
 }
 
-/** One-line routing/upstream note shared by both forms. */
-function RoutingNote({
-  mode,
-  provider,
-  providerId,
-  freeCount,
-}: {
-  mode: "register" | "connect";
-  provider: ProviderOption | undefined;
-  providerId: string;
-  freeCount: number;
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-control border border-line-subtle bg-canvas px-3 py-2 text-[11px] leading-4 text-ink-3 sm:col-span-2">
-      <span className="min-w-0">
-        {mode === "connect" ? "Routing: " : "Upstream: "}
-        <span className="font-mono break-all">
-          {mode === "connect"
-            ? `${provider?.models[0] ?? "*"} → ${providerId}`
-            : (provider?.endpoint ?? "—")}
-        </span>{" "}
-        <span className="text-placeholder">
-          {mode === "connect"
-            ? "(this gateway key only)"
-            : "(gateway default — override with your own URL)"}
-        </span>
-      </span>
-      {freeCount > 0 ? (
-        <span className="shrink-0 text-ok">
-          $0 tier · {freeCount} free models — pick one in the Playground
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 /** Sticky action row: the submit of the form stays in reach while scrolling. */
 function ActionRow({
   busy,
   idleLabel,
   busyLabel,
-  hint,
 }: {
   busy: boolean;
   idleLabel: string;
   busyLabel: string;
-  hint: string;
 }) {
   return (
     <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-b-card border-t border-line bg-surface px-5 py-3 sm:col-span-2">
       <Button variant="primary" type="submit" disabled={busy} loading={busy}>
         {busy ? busyLabel : idleLabel}
       </Button>
-      <span className="min-w-0 text-[11px] leading-4 text-ink-3">{hint}</span>
     </div>
   );
 }
@@ -135,7 +96,7 @@ export function AddProviderCard({
   const options = optionsFrom(live);
   const hasGatewayKey = connection.apiKey !== "";
 
-  const [provider, setProvider] = useState(initialProvider ?? "openrouter");
+  const [provider, setProvider] = useState(initialProvider ?? "groq");
   const [name, setName] = useState("playground");
   const [providerKey, setProviderKey] = useState("");
   const [upstreamUrl, setUpstreamUrl] = useState("");
@@ -151,7 +112,6 @@ export function AddProviderCard({
   const effectiveProvider = options.some((option) => option.id === provider)
     ? provider
     : (options[0]?.id ?? provider);
-  const freeCount = selected ? selected.models.filter((model) => model.endsWith(":free")).length : 0;
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -231,11 +191,6 @@ export function AddProviderCard({
             <h2 className="text-[13px] leading-5 font-semibold text-ink">
               {hasGatewayKey ? "Connect a provider" : "Add a provider"}
             </h2>
-            <p className="mt-0.5 text-[11px] leading-4 text-ink-3">
-              {hasGatewayKey
-                ? "Attach your own upstream key on this gateway key — caching and usage stay scoped to your tenant."
-                : "Register your upstream key and the gateway issues a key that unlocks caching and account-scoped usage."}
-            </p>
           </div>
         </div>
         <span className="shrink-0 rounded-pill border border-line bg-canvas px-2 py-0.5 font-mono text-[11px] leading-4 text-ink-3">
@@ -311,12 +266,6 @@ export function AddProviderCard({
               spellCheck={false}
             />
           </Field>
-          <RoutingNote
-            mode="connect"
-            provider={selected}
-            providerId={effectiveProvider}
-            freeCount={freeCount}
-          />
           {connected ? (
             <p
               role="status"
@@ -335,7 +284,6 @@ export function AddProviderCard({
             busy={busy}
             idleLabel="Connect provider"
             busyLabel="Connecting…"
-            hint="Replaces any existing key for this provider · shown nowhere after saving."
           />
         </form>
       ) : (
@@ -395,18 +343,11 @@ export function AddProviderCard({
               spellCheck={false}
             />
           </Field>
-          <RoutingNote
-            mode="register"
-            provider={selected}
-            providerId={effectiveProvider}
-            freeCount={freeCount}
-          />
           {error ? <ErrorLine message={error} /> : null}
           <ActionRow
             busy={busy}
             idleLabel="Register key"
             busyLabel="Registering…"
-            hint="Issues a gateway key for the registered lane — caching and scoped usage included."
           />
         </form>
       )}

@@ -56,7 +56,7 @@ export function CacheInspectors({ health }: { health: HealthInfo | null }) {
   );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <InspectorDisclosure title="Exact cache · sha256 of the canonical request" defaultOpen={false}>
         <JsonBlock text={exactJson} />
       </InspectorDisclosure>

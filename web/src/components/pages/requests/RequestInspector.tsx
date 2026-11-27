@@ -199,7 +199,7 @@ function StageStepper({ activeIO }: { activeIO: LastIO | null }) {
           </div>
         }
       />
-      <ol aria-label="Request pipeline stages" className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
+      <ol aria-label="Request pipeline stages" className="flex flex-wrap items-center gap-x-2 gap-y-2">
         {FLOW.map((stage, index) => {
           const skipped =
             (verdict === "HIT" && index >= 3 && index <= 6) ||
@@ -349,7 +349,7 @@ function InspectorTabs({
       </div>
 
       {tab === "overview" ? (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
           <InspectorPanel
             title="Evidence Headers"
             badge={
@@ -358,41 +358,36 @@ function InspectorTabs({
                 <Badge tone={verdictTone(verdict)}>{verdict ?? "no verdict"}</Badge>
               </span>
             }
-            caption="Verdict, cache layer, guard, failover and similarity headers returned by Relay."
           >
             <CopyableBlock label="headers & routing evidence" text={evidenceJson} />
           </InspectorPanel>
 
-          <InspectorPanel title="Final Delivery Body" caption="Normalized response sent back to client">
+          <InspectorPanel title="Final Delivery Body">
             <CopyableBlock label="response text" text={finalText} />
           </InspectorPanel>
         </div>
       ) : null}
 
       {tab === "request" ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <InspectorPanel title="Incoming Request" caption="Body as sent by the client">
+        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+          <InspectorPanel title="Incoming Request">
             <CopyableBlock label="POST /v1/chat/completions" text={incoming} />
           </InspectorPanel>
-          <InspectorPanel
-            title="Canonical Request"
-            caption="Trimmed, normalized & sorted — hashed into x-cache-hash"
-          >
+          <InspectorPanel title="Canonical Request">
             <CopyableBlock label="canonical JSON" text={canonical} />
           </InspectorPanel>
         </div>
       ) : null}
 
       {tab === "response" ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <InspectorPanel title="Provider Response Meta" caption="Mode, stream chunks and token usage">
+        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+          <InspectorPanel title="Provider Response Meta">
             <CopyableBlock label="usage · metadata" text={responseMetaJson} />
           </InspectorPanel>
           {entry.reasoning ? (
             <InspectorPanel
               title="Reasoning Trace"
               badge={<Badge tone="accent">process</Badge>}
-              caption="Provider thinking trace kept separate from answer text"
             >
               <CopyableBlock label="reasoning_content" text={entry.reasoning}>
                 <p className="max-h-72 overflow-y-auto rounded-control border border-line bg-sunken p-3 text-[12px] leading-5 break-words whitespace-pre-wrap text-ink-2">
@@ -401,7 +396,7 @@ function InspectorTabs({
               </CopyableBlock>
             </InspectorPanel>
           ) : (
-            <InspectorPanel title="Delivery Output" caption="Verbatim response content">
+            <InspectorPanel title="Delivery Output">
               <CopyableBlock label="delivery body" text={finalText} />
             </InspectorPanel>
           )}
@@ -409,10 +404,7 @@ function InspectorTabs({
       ) : null}
 
       {tab === "curl" ? (
-        <InspectorPanel
-          title="Reproduce with cURL"
-          caption="Set $RELAY_GATEWAY_KEY to your registered lg_… key or swap for x-provider-key."
-        >
+        <InspectorPanel title="Reproduce with cURL">
           <CopyableBlock label="shell command" text={curlCmd} />
         </InspectorPanel>
       ) : null}
@@ -512,8 +504,8 @@ export function RequestInspector() {
       {selected ? (
         <div
           className={cn(
-            "grid items-start gap-4",
-            requestHistory.length > 0 && "lg:grid-cols-[260px_minmax(0,1fr)]",
+            "grid grid-cols-1 items-start gap-4",
+            requestHistory.length > 0 && "lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]",
           )}
         >
           {requestHistory.length > 0 ? (
@@ -532,7 +524,7 @@ export function RequestInspector() {
         <EmptyState
           icon={<IconRequests size={20} />}
           title={EMPTY_COPY}
-          detail="Every exchange this tab sends appears in the request history feed with canonical payloads, guard verdicts and copyable cURL."
+          detail="Send a request from the Playground to inspect headers, payload, and cURL."
           action={
             <Link href="/playground" className={buttonClasses("primary", "md")}>
               Open Playground

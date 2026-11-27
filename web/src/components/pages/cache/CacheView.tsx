@@ -142,7 +142,7 @@ function SimilarityDistribution({ metrics }: { metrics: MetricsSnapshot }) {
           </span>
         }
       />
-      <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
         {buckets.map((bucket) => (
           <Meter
             key={bucket.label}
@@ -153,12 +153,6 @@ function SimilarityDistribution({ metrics }: { metrics: MetricsSnapshot }) {
           />
         ))}
       </div>
-      {total === 0 ? (
-        <p className="mt-3 text-[11px] leading-4 text-ink-3">
-          Nothing accepted yet — the distribution fills the first time the semantic layer reuses an
-          answer.
-        </p>
-      ) : null}
     </Card>
   );
 }
@@ -218,58 +212,9 @@ function fieldText(key: NumericMetricKey, raw: number | undefined): string {
   return formatCount(value);
 }
 
-/** Semantic + lexical guard architecture strip + guard rejection reasons. */
-function CacheFlowSummary({ metrics }: { metrics: MetricsSnapshot }) {
-  const rejects = metrics.semantic_guard_rejects ?? 0;
-  const reasons = Object.entries(metrics.semantic_guard_reasons ?? {});
-  const layers = [
-    { step: "1. Canonicalize", desc: "Trim whitespace, normalize temp, compute SHA-256" },
-    { step: "2. L1 Exact", desc: "Sub-ms lookup via Redis / memory key (l1-exact)" },
-    { step: "3. L2 Semantic + Guards", desc: "Bounded ONNX embed + lexical/history/sampling checks" },
-    { step: "4. Single-Flight", desc: "Coalesce concurrent cold misses into 1 upstream call" },
-  ];
-  return (
-    <Card>
-      <CardHeader
-        title="Caching & Safety Flow"
-        description="Every request traverses two cache layers and strict safety guards before touching a provider."
-        actions={
-          <Badge tone={rejects > 0 ? "miss" : "neutral"}>
-            {formatCount(rejects)} guard blocks
-          </Badge>
-        }
-      />
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {layers.map((layer) => (
-          <div key={layer.step} className="rounded-control border border-line bg-canvas p-3">
-            <p className="text-[12px] font-medium text-ink">{layer.step}</p>
-            <p className="mt-1 text-[11px] leading-4 text-ink-3">{layer.desc}</p>
-          </div>
-        ))}
-      </div>
-      {reasons.length > 0 ? (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-subtle pt-2.5 text-[11px]">
-          <span className="font-medium text-ink-3">Guard blocks by reason:</span>
-          {reasons.map(([reason, n]) => (
-            <Badge key={reason} tone="neutral">
-              {reason}: {formatCount(n)}
-            </Badge>
-          ))}
-        </div>
-      ) : null}
-    </Card>
-  );
-}
-
-/** Every field the UI reads off GET /metrics, kept snake_case on purpose and
- * collapsed by default so it never competes with the story above. */
 function AllMetricFields({ metrics }: { metrics: MetricsSnapshot }) {
   return (
     <InspectorDisclosure title="All /metrics fields" defaultOpen={false}>
-      <p className="mb-3 text-[11px] leading-4 text-ink-3">
-        The raw wire contract behind every card on this page.{" "}
-        <span className="font-mono">GET /metrics</span> · refreshed with the same 30 s poll.
-      </p>
       <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
         {METRIC_FIELDS.map((key) => (
           <div
@@ -297,7 +242,7 @@ export function CacheView() {
   return (
     <PageShell
       title="Cache"
-      sub="Exact first, semantic on MISS, policy gate before every reuse"
+      sub="Exact & semantic cache metrics"
       actions={
         <Badge
           tone={offline ? "warn" : "ok"}
@@ -312,7 +257,7 @@ export function CacheView() {
         </Badge>
       }
     >
-      <div aria-live="polite" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div aria-live="polite" className="grid grid-cols-1 items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cacheStats(m, metricsHistory).map((card) => (
           <StatCard
             key={card.label}
@@ -325,48 +270,38 @@ export function CacheView() {
         ))}
       </div>
 
-      <CacheFlowSummary metrics={m} />
-
       <SimilarityDistribution metrics={m} />
 
       <AllMetricFields metrics={m} />
 
       <CacheInspectors health={health} />
 
-      <div className="flex flex-col gap-2">
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-4 text-ink-3">
-          <span>
-            Exact store <span className="font-mono text-ink-2">{health?.cache ?? "—"}</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-control border border-line-subtle bg-surface px-4 py-2.5 text-[11px] leading-4 text-ink-3">
+        <span>
+          Exact store <span className="font-mono text-ink-2">{health?.cache ?? "—"}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Semantic store <span className="font-mono text-ink-2">{health?.semantic ?? "—"}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Embedder <span className="font-mono text-ink-2">{health?.embedder ?? "—"}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Threshold{" "}
+          <span className="font-mono text-ink-2">
+            {cfg ? cfg.semanticThreshold : "server configured"}
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Semantic store <span className="font-mono text-ink-2">{health?.semantic ?? "—"}</span>
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>
+          Exact TTL{" "}
+          <span className="font-mono text-ink-2">
+            {cfg ? `${cfg.cacheTtlSec}s` : "server configured"}
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Embedder <span className="font-mono text-ink-2">{health?.embedder ?? "—"}</span>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Threshold{" "}
-            <span className="font-mono text-ink-2">
-              {cfg ? cfg.semanticThreshold : "server configured"}
-            </span>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            Exact TTL{" "}
-            <span className="font-mono text-ink-2">
-              {cfg ? `${cfg.cacheTtlSec}s` : "server configured"}
-            </span>
-          </span>
-        </p>
-        <p className="text-[12px] leading-5 text-ink-3">
-          Every verdict is returned on the response as{" "}
-          <span className="font-mono">x-cache</span>, so a client can always prove why it hit or
-          missed. Tuning is server-side (<span className="font-mono">CACHE_TTL_S</span>,{" "}
-          <span className="font-mono">SEMANTIC_THRESHOLD</span>) and never reaches the browser.
-        </p>
+        </span>
       </div>
     </PageShell>
   );
