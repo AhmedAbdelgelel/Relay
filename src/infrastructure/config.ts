@@ -81,6 +81,12 @@ export interface GatewayConfig {
   corsOrigin?: string;
   /** Per-IP per-minute limit on `POST /v1/register` (`0` disables). Default 60. */
   registerRateLimitPerMin?: number;
+  /**
+   * Opt-in for local/self-hosted setups: allow anonymous `x-provider-key: tryout`
+   * requests from the Playground to use the gateway's configured provider key.
+   * Default `false` so unauthenticated callers cannot spend operator keys in production.
+   */
+  allowTryoutServerKey?: boolean;
 }
 
 function str(env: NodeJS.ProcessEnv, name: string, fallback = ""): string {
@@ -227,5 +233,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     allowPrivateProviderUrls: bool(env, "ALLOW_PRIVATE_PROVIDER_URLS", false),
     corsOrigin: str(env, "CORS_ORIGIN", "*"),
     registerRateLimitPerMin: nonNegativeInt(env, "REGISTER_RATE_LIMIT_PER_MIN", 60),
+    allowTryoutServerKey: bool(env, "ALLOW_TRYOUT_SERVER_KEY", false),
   };
 }

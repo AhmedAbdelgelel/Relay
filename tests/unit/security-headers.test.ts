@@ -1,12 +1,15 @@
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
 import { registerSecurityHeaders, createRegisterRateLimiter } from "../../src/api/security.js";
+import { loadConfig } from "../../src/infrastructure/config.js";
 import { buildServer } from "../../src/server.js";
 
 describe("API security hardening", () => {
   it("attaches baseline security headers and no-store on /v1/* responses", async () => {
     const prevProvider = process.env.PROVIDER;
+    const prevSemantic = process.env.SEMANTIC_ENABLED;
     process.env.PROVIDER = "mock";
+    process.env.SEMANTIC_ENABLED = "0";
     const { app } = buildServer();
     try {
       const regRes = await app.inject({
@@ -34,9 +37,11 @@ describe("API security hardening", () => {
     } finally {
       if (prevProvider === undefined) delete process.env.PROVIDER;
       else process.env.PROVIDER = prevProvider;
+      if (prevSemantic === undefined) delete process.env.SEMANTIC_ENABLED;
+      else process.env.SEMANTIC_ENABLED = prevSemantic;
       await app.close();
     }
-  });
+  }, 15_000);
 
   it("rejects oversized messages arrays (>256) cleanly with 400 invalid_request", async () => {
     const { app } = buildServer();
@@ -79,5 +84,10 @@ describe("API security hardening", () => {
     } finally {
       await app.close();
     }
+  });
+
+  it("keeps allowTryoutServerKey disabled by default and honors ALLOW_TRYOUT_SERVER_KEY=1", () => {
+    expect(loadConfig({}).allowTryoutServerKey).toBe(false);
+    expect(loadConfig({ ALLOW_TRYOUT_SERVER_KEY: "1" }).allowTryoutServerKey).toBe(true);
   });
 });

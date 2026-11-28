@@ -213,6 +213,8 @@ export function registerChatRoutes(app: FastifyInstance, provider: ProviderAdapt
     let serving: ProviderAdapter;
     if (registered) {
       serving = tenantKey !== null ? providerWithKey(credentialName, tenantKey, cfg, tenantBaseUrl) : active;
+    } else if (cfg.allowTryoutServerKey && auth.providerKey === "tryout" && active.configured) {
+      serving = active;
     } else {
       serving = providerWithKey(routedName ?? active.name, auth.providerKey, cfg);
     }
